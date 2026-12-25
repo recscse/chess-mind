@@ -1,0 +1,25 @@
+name: Tactical evaluation
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/chess_mind/tactics.py'
+      - 'tests/test_tactics.py'
+      - '.github/workflows/tactics.yml'
+  workflow_dispatch:
+jobs:
+  tactics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e . pytest
+      - run: python -m pytest -q tests/test_tactics.py
+      - run: python -m chess_mind.tactics --output tactics.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tactical-baseline-v1
+          path: tactics.json
+          retention-days: 30

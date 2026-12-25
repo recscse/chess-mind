@@ -11,6 +11,14 @@ A chess agent must choose an action from the current state. Instead of predictin
 
 The chess rules are supplied by python-chess, not learned by the network. The alpha-beta teacher is implemented separately in `search.py`.
 
+## Visual architecture atlas
+
+![Chess Mind future-state architecture: legal transition, tensor encoding, neural evaluator and adversarial backup](diagrams/future-state-architecture.svg)
+
+[Open the full-size editable SVG](diagrams/future-state-architecture.svg)
+
+The atlas uses illustrative positions and scores; it does not depict measured model performance. Chessboards show relevant pieces only. Neural connections and feature planes are representative subsets, not the full computation.
+
 ## 2. End-to-end data flow
 
 ```mermaid

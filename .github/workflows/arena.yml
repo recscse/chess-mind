@@ -1,0 +1,51 @@
+name: Chess arena benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/chess_mind/arena.py'
+      - 'src/chess_mind/search.py'
+      - '.github/workflows/arena.yml'
+jobs:
+  arena:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e .
+      - name: Run paired depth benchmark
+        run: python -m chess_mind.arena --games 4 --depth-a 1 --depth-b 2 --seed 42 --max-plies 100 --output arena.pgn
+      - name: Publish results
+        run: |
+          python - <<'PY'
+          import chess.pgn, os, json
+          games=[]
+          with open('arena.pgn') as f:
+              while (g:=chess.pgn.read_game(f)) is not None:
+                  games.append(g)
+          rows=[]
+          score=0
+          for i,g in enumerate(games):
+              result=g.headers['Result']
+              a_white=i%2==0
+              if result!='*':
+                  score+=.5 if result=='1/2-1/2' else float((result=='1-0')==a_white)
+              rows.append({'game':i+1,'result':result,'plies':g.end().ply(),'seed':int(g.headers['Seed']),'a_color':'white' if a_white else 'black'})
+          done=sum(r['result']!='*' for r in rows)
+          data={'depth_a':1,'depth_b':2,'seed':42,'games':rows,'completed':done,'unfinished':len(rows)-done,'score_a':score,'score_rate':score/done if done else None}
+          with open('arena.json','w') as f: json.dump(data,f,indent=2)
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              f.write('## Chess Mind internal benchmark\n\nDepth 1 vs depth 2, paired seeded openings, 100-ply cap. Not an external Elo rating.\n\n|Game|A color|Result|Plies|\n|---|---|---|---:|\n')
+              for r in rows: f.write(f"|{r['game']}|{r['a_color']}|{r['result']}|{r['plies']}|\n")
+              f.write(f"\nCompleted: {done}; unfinished: {len(rows)-done}; A score: {score}/{done}.\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chess-arena-results
+          path: |
+            arena.pgn
+            arena.json
+          if-no-files-found: error

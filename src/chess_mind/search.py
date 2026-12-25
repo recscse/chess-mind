@@ -15,7 +15,7 @@ class Result:
     nodes: int
     seconds: float
 
-def search(board, depth):
+def search(board, depth, evaluator=None):
     if depth < 0:
         raise ValueError('depth must be nonnegative')
     b = board.copy(stack=True)
@@ -28,7 +28,7 @@ def search(board, depth):
         if outcome is not None:
             return (0 if outcome.winner is None else (MATE-ply if outcome.winner == chess.WHITE else -MATE+ply)), ()
         if d == 0:
-            return sum(VALUES[p.piece_type] * (1 if p.color == chess.WHITE else -1) for p in b.piece_map().values()), ()
+            return (evaluator(b) if evaluator is not None else sum(VALUES[p.piece_type] * (1 if p.color == chess.WHITE else -1) for p in b.piece_map().values())), ()
         white = b.turn == chess.WHITE
         best = -10**9 if white else 10**9
         pv = ()

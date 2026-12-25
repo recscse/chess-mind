@@ -23,6 +23,25 @@ def distribution(scores, white, temperature):
     p = np.exp(z)
     return p / p.sum()
 
+def teacher_scores(board, depth=2, scale=400.0):
+    """White-relative search targets. Depth counts the root action.
+    
+    Nonterminal material scores use tanh(cp / scale); terminal mate
+    scores map to their sign. This is a ranking target, not a probability.
+    """
+    if depth < 1:
+        raise ValueError("teacher depth must include at least the root action")
+    if not np.isfinite(scale) or scale <= 0:
+        raise ValueError("scale must be finite and positive")
+    moves = list(board.legal_moves)
+    if terminal_value(board) is not None:
+        raise ValueError("teacher requires a nonterminal board")
+    scores = []
+    for move in moves:
+        raw = search(after(board, move), depth - 1).score
+        scores.append(float(np.sign(raw)) if abs(raw) >= MATE - depth else float(np.tanh(raw / scale)))
+    return moves, np.asarray(scores)
+
 class FutureRanker:
     def __init__(self, seed=0, hidden=32):
         rng = np.random.default_rng(seed)
@@ -52,10 +71,7 @@ class FutureRanker:
         return (max if board.turn else min)(scores, key=lambda a: a[1])[0] if scores else None
 
     def train_group(self, board, depth=2, adversarial=False, lr=.02, temperature=.25):
-        moves = list(board.legal_moves)
-        if not moves:
-            raise ValueError("nonterminal board required")
-        target = [search(after(board, m), depth).score / MATE for m in moves]
+        moves, target = teacher_scores(board, depth)
         candidates = [self.candidate(board, m, adversarial) for m in moves]
         p = distribution([s for s, _ in candidates], board.turn, temperature)
         q = distribution(target, board.turn, temperature)

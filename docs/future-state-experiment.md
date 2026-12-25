@@ -200,7 +200,7 @@ flowchart LR
  G -.-> NN
 ```
 
-Teacher scores are divided by MATE before conversion to a distribution. Nonterminal horizon evaluations are approximate; the teacher is not ground truth.
+Teacher depth counts the root action and must be at least 1. The child is searched at depth minus one. Non-mate search scores use tanh(score / 400); mate scores map to ±1. This scale is an experimental default, not a calibrated probability. Nonterminal horizon evaluations are approximate; the teacher is not ground truth.
 
 Let s_i be a teacher score and r_i the predicted action score. Let sigma be +1 for White to move and -1 for Black to move.
 
@@ -227,6 +227,9 @@ And the parameter update is:
 The implementation calculates gradients explicitly in NumPy. In adversarial mode, the selected reply is treated as fixed during that update; gradients do not propagate through the discrete selection operation.
 
 ## 9. Reproducible comparison
+
+A minimal hand-authored smoke benchmark is available via `python -m chess_mind.benchmark --epochs 10 --depth 1` (add `--adversarial` for reply backup). It uses two training and two distinct evaluation positions. It reports before/after teacher-best move agreement and training loss as JSON. These four tactical fixtures are not a representative dataset and cannot establish generalization or playing strength. The benchmark currently has no checkpoint persistence, full-game evaluation, or matched-compute comparison.
+
 
 Train two separately initialized instances with the same seed, hidden size, training boards, teacher depth, learning rate and temperature. Use game-level disjoint training and evaluation positions.
 

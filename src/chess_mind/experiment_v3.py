@@ -47,8 +47,8 @@ def positional(b):
     return score
 
 TACTICS = (
-    ("capture rook","7k/8/8/8/8/8/r7/Q6K w - - 0 1","a1a2"),
-    ("black captures rook","q6k/R7/8/8/8/8/8/7K b - - 0 1","a8a7"),
+    ("capture rook","6k1/8/8/8/8/8/r7/Q6K w - - 0 1","a1a2"),
+    ("black captures rook","q6k/R7/8/8/8/8/8/6K1 b - - 0 1","a8a7"),
     ("white mate in one","7k/8/5KQ1/8/8/8/8/8 w - - 0 1","g6g7"),
     ("black mate in one","8/8/8/8/8/5kq1/8/7K b - - 0 1","g3g2"),
 )
@@ -57,7 +57,8 @@ def tactical(evaluator, depth=1):
     rows=[]
     for name,fen,move in TACTICS:
         b=chess.Board(fen)
-        assert b.is_valid() and chess.Move.from_uci(move) in b.legal_moves
+        if not b.is_valid() or chess.Move.from_uci(move) not in b.legal_moves:
+            raise ValueError("invalid tactical case: " + name)
         chosen=search(b,depth,evaluator=evaluator).move
         rows.append({"name":name,"expected":move,"chosen":chosen.uci(),"correct":chosen.uci()==move})
     return {"correct":sum(r["correct"] for r in rows),"total":len(rows),"positions":rows}

@@ -1,6 +1,7 @@
 import chess
 import numpy as np
-from chess_mind.future import FutureRanker, after, distribution, terminal_value
+from chess_mind.future import FutureRanker, after, distribution, terminal_value, teacher_scores
+import pytest
 
 def test_distribution_and_state():
     b = chess.Board()
@@ -18,5 +19,28 @@ def test_mate_and_training():
     assert terminal_value(after(b, move)) == 1
     assert m.rank(after(b, move), True) is None
     w = m.w.copy()
-    assert np.isfinite(m.train_group(chess.Board(), depth=0, adversarial=True))
+    assert np.isfinite(m.train_group(chess.Board(), depth=1, adversarial=True))
     assert not np.array_equal(w, m.w)
+
+
+def test_teacher_depth_and_meaningful_targets():
+    with pytest.raises(ValueError):
+        teacher_scores(chess.Board(), depth=0)
+    # White queen can capture a hanging black rook. Kings are far apart.
+    board = chess.Board("7k/8/8/8/8/8/r7/Q6K w - - 0 1")
+    moves, scores = teacher_scores(board, depth=1)
+    assert scores.shape == (len(moves),)
+    assert np.ptp(scores) > 0.1
+    capture = moves.index(chess.Move.from_uci("a1a2"))
+    assert scores[capture] > scores[moves.index(chess.Move.from_uci("a1b1"))]
+    assert board.fen() == "7k/8/8/8/8/8/r7/Q6K w - - 0 1"
+
+
+def test_training_reduces_loss_on_differentiated_position():
+    board = chess.Board("7k/8/8/8/8/8/r7/Q6K w - - 0 1")
+    model = FutureRanker(seed=7, hidden=8)
+    before = model.train_group(board, depth=1, lr=0.0)
+    for _ in range(20):
+        model.train_group(board, depth=1, lr=0.05)
+    after_loss = model.train_group(board, depth=1, lr=0.0)
+    assert after_loss < before

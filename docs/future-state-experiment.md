@@ -1,0 +1,3 @@
+# Future-state learning experiment
+
+Two separately trained models from identical initialization: direct shared MLP successor scoring and one-reply adversarial min/max backup. Train with group softmax cross-entropy against existing alpha-beta child scores, white-relative and scaled by MATE. Terminal outcomes are exact. Use separate game-level training and evaluation splits, fixed seeds, deeper held-out teacher and equal-budget comparisons. Report neural evaluations and latency. Current encoder omits clocks/history; hard min/max is nondifferentiable at ties and gradients flow through one selected reply. Material teacher is weak. This is a scaffold, not evidence of strength or novelty.

@@ -40,3 +40,7 @@ MIT. Dependencies have separate licenses.
 ## Interactive live board
 
 Run `python -m chess_mind.web`, then open http://127.0.0.1:8765. Play as either color against the classical engine, flip the board, toggle 2D/perspective, and inspect live search statistics, legal moves and history. Local only; no hosted multiplayer or neural checkpoint selector. Depth 1–3 is intentionally bounded.
+
+## UCI adapter (experimental)
+
+Launch `python -m chess_mind.uci` from a compatible chess GUI using the Python executable and module arguments, or via a shell launcher. Standard handshake, position history and fixed-depth searches 1–3 are supported. This is a synchronous prototype: clock controls, movetime, infinite search and interruptible stop are not implemented. Do not use for timed tournaments yet. UCI scores are side-to-move relative. Run `python -m pytest tests/test_uci.py -v` to exercise the adapter through python-chess's UCI client.

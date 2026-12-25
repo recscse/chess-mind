@@ -34,8 +34,8 @@ def teacher_scores(board, depth=2, scale=400.0):
     if not np.isfinite(scale) or scale <= 0:
         raise ValueError("scale must be finite and positive")
     moves = list(board.legal_moves)
-    if terminal_value(board) is not None:
-        raise ValueError("teacher requires a nonterminal board")
+    if terminal_value(board) is not None or not moves:
+        raise ValueError("teacher requires a nonterminal board with legal moves")
     scores = []
     for move in moves:
         raw = search(after(board, move), depth - 1).score

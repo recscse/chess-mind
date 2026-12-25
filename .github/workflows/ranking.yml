@@ -1,0 +1,29 @@
+name: Ranking experiment
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/chess_mind/ranking.py'
+      - 'tests/test_ranking.py'
+      - '.github/workflows/ranking.yml'
+  workflow_dispatch:
+jobs:
+  ranking:
+    runs-on: ubuntu-latest
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e . 'pytest>=7,<9'
+      - run: python -m pytest -q tests/test_ranking.py
+      - run: python -m chess_mind.dataset ranking.jsonl --games 40 --max-plies 8 --label-depth 1
+      - run: python -m chess_mind.ranking ranking.jsonl ranking
+      - run: python -m chess_mind.tactics --checkpoint value=ranking/value.npz --checkpoint ranking=ranking/ranking.npz --checkpoint combined=ranking/combined.npz --output ranking/tactics.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ranking-experiment-v1
+          path: ranking/
+          retention-days: 30

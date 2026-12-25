@@ -1,5 +1,33 @@
 # Chess Mind
 
-Open-source experimental chess AI: exact chess rules, opponent-aware search, and future learned evaluation.
+Open-source experimental chess engine for studying compact learned position evaluation and opponent-aware search. The first milestone is a playable non-neural baseline; learned strength and novelty are not claimed.
 
-Architecture and implementation are being published in the initial project import.
+![Architecture](docs/architecture.svg)
+
+## Features
+- Exact legal moves and automatic draws via python-chess.
+- 18×8×8 NumPy tensor plus game history.
+- White-relative alpha-beta minimax with material and mate-distance scores.
+- Terminal play as either color, UCI input, search statistics and principal variation in the API.
+- Regression tests and GitHub Actions CI.
+
+## Install and play
+Python 3.10+.
+```bash
+python -m venv .venv
+source .venv/bin/activate # Windows: .venv\\Scripts\\Activate.ps1
+python -m pip install -e '.[test]'
+python -m pytest -v
+python -m chess_mind --color white --depth 2
+python -m chess_mind --color black --depth 2
+```
+Enter e2e4, g1f3, a7a8q or quit. Use small depths until performance is measured.
+
+## Design
+See [architecture and research plan](docs/architecture.md). The neural model is not implemented. Scores are centipawns or mate-distance scores, not probabilities. FEN alone does not retain repetition history.
+
+## Status
+Prototype. Runtime verification depends on CI or a network-enabled Python environment. No measured strength or trained model yet.
+
+## License
+MIT. Dependencies have separate licenses.

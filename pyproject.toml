@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "chess-mind"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["python-chess==1.999", "numpy>=1.24,<3"]
+[project.optional-dependencies]
+test = ["pytest>=7,<9"]
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+[project.scripts]
+chess-mind = "chess_mind.__main__:main"

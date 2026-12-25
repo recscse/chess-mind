@@ -1,0 +1,43 @@
+name: Matrix tactical evaluation
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/matrix-tactics.yml'
+  workflow_run:
+    workflows: ["Data architecture matrix"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Matrix workflow run ID
+        required: true
+        default: '51763997000'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evaluate:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e . 'pytest>=7,<9'
+      - run: python -m pytest -q tests/test_tactics.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: data-architecture-matrix-v1
+          path: matrix
+          run-id: ${{ github.event.workflow_run.id || inputs.source_run || '51763997000' }}
+          github-token: ${{ github.token }}
+      - run: python -m chess_mind.tactics --checkpoint random_dense=matrix/random_dense.npz --checkpoint random_cnn=matrix/random_cnn.npz --checkpoint guided_dense=matrix/guided_dense.npz --checkpoint guided_cnn=matrix/guided_cnn.npz --output tactics.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matrix-tactical-results
+          path: tactics.json
+          retention-days: 30

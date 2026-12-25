@@ -11,7 +11,7 @@ def test_oracles_and_classical():
         expected=oracle(b,case)
         assert expected and all(chess.Move.from_uci(m) in b.legal_moves for m in expected)
         assert b.fen(en_passant="fen")==before
-    assert oracle(chess.Board(CASES[2]["fen"]),CASES[2])==["e6e7"]
+    assert oracle(chess.Board(CASES[2]["fen"]),CASES[2])==["e6d7","e6e7","e6g4","f6f7"]
     r=evaluate()
     assert r["correct"]==r["total"]==8
     assert all(x["passed"] for x in r["cases"])

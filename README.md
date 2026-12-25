@@ -32,15 +32,30 @@ Enter e2e4, g1f3, a7a8q or quit. Use small depths until performance is measured.
 See [architecture and research plan](docs/architecture.md). The experimental NumPy future ranker and its smoke benchmark are implemented; no trained strength is established. Classical search scores are centipawns or mate-distance scores, not probabilities. FEN alone does not retain repetition history.
 
 ## Status
-Prototype. Runtime verification depends on CI or a network-enabled Python environment. No measured strength or trained model yet.
+Prototype. Runtime verification depends on CI or a network-enabled Python environment. Experimental trained checkpoints exist; playing strength is not established.
 
 ## License
 MIT. Dependencies have separate licenses.
 
 ## Interactive live board
 
-Run `python -m chess_mind.web`, then open http://127.0.0.1:8765. Play as either color against the classical engine, flip the board, toggle 2D/perspective, and inspect live search statistics, legal moves and history. Local only; no hosted multiplayer or neural checkpoint selector. Depth 1–3 is intentionally bounded.
+Run `python -m chess_mind.web`, then open http://127.0.0.1:8765. Play as either color against the classical engine, flip the board, toggle 2D/perspective, and inspect live search statistics, legal moves and history. Local only; no hosted multiplayer. A neural checkpoint can be selected at startup. Depth 1–3 is intentionally bounded.
 
 ## UCI adapter (experimental)
 
 Launch `python -m chess_mind.uci` from a compatible chess GUI using the Python executable and module arguments, or via a shell launcher. Standard handshake, position history and fixed-depth searches 1–3 are supported. Iterative deepening, movetime, basic clock allocation, infinite search and interruptible stop are implemented. Tournament-grade time management remains uncalibrated. UCI scores are side-to-move relative. Run `python -m pytest tests/test_uci.py -v` to exercise the adapter through python-chess's UCI client.
+
+## Verified research status and roadmap
+
+The original [Notion design](https://app.notion.com/p/441f64d7cc62815fbd4ac081b5ad8d3a) is the architectural reference. Exact rules and opponent-aware search are implemented. Experimental dense and CNN value models, data generation, tactical tests, local web play and UCI are implemented. The web interface supports a checkpoint via `python -m chess_mind.web --checkpoint path/to/model.npz`. Models are research checkpoints, not promoted engines.
+
+V3 workflow 51783656110: CNN 4/4 tactical positions vs dense 2/4; test MSE .01153 vs .01007; 20 paired games, 16 completed, CNN score .625 among completed. This is a small diagnostic, not evidence of general strength. V2 and V3 do not establish superiority. The latest full CI run 51783656107 had 55 passing Python 3.10 tests and one failing UCI interruption test; Python 3.12 was cancelled. Do not describe the repository as fully green.
+
+Next acceptance gates:
+1. Fix UCI interruption and verify raw protocol and both Python versions.
+2. Verify playable web UI with classical and saved CNN checkpoints.
+3. Compare material, positional, dense and CNN evaluators using disjoint position families and identical budgets.
+4. Expand tactical held-out tests and multiple seeds. Record completed, unfinished and draw outcomes separately.
+5. Promote a model only after independent tactical and game benchmarks. Add the original transformer and learned future aggregation only as controlled comparisons.
+
+The current CNN is a small two-convolution scalar value prototype, not the full residual W/D/L network in the design. Search remains explicit; the future ranker is experimental. No novelty, Elo or production strength claim is made.

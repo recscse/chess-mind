@@ -53,7 +53,10 @@ def generate(config, policy_depth=2, top_k=3, exploration_plies=4,
         yield {"schema":SCHEMA,"game_id":game_id,"split":split_for(game_id,config),
                "initial_fen":fen(chess.Board(initial_fen)),"moves_uci":moves,"positions":positions,
                "final_fen":fen(board),"termination":outcome.termination.name if outcome else "MAX_PLIES",
-               "result":outcome.result() if outcome else None}
+               "result":outcome.result() if outcome else None,
+               "generator":{"policy":"material_alpha_beta_tied_top_k","version":1,
+                            "seed":config.seed,"policy_depth":policy_depth,"label_depth":config.label_depth,
+                            "top_k":top_k,"exploration_plies":exploration_plies}}
 
 def write_guided(path,config,**kwargs):
     import json

@@ -6,11 +6,12 @@ from chess_mind.search import search
 from chess_mind.value import read_dataset
 
 def test_replay_determinism_and_policy():
-    c=Config(seed=42,games=12,max_plies=8,label_depth=1)
+    c=Config(seed=42,games=60,max_plies=4,label_depth=1)
     a=list(generate(c,policy_depth=2,exploration_plies=2))
     assert a==list(generate(c,policy_depth=2,exploration_plies=2))
     assert {g["split"] for g in a}=={"train","validation","test"}
     assert a!=list(random_games(c))
+    assert all(g["generator"]["policy_depth"]==2 for g in a)
     for g in a:
         b=chess.Board(g["initial_fen"])
         for p,m in zip(g["positions"],g["moves_uci"]):
@@ -32,7 +33,7 @@ def test_forced_mate_and_black_direction():
 
 def test_shared_reader(tmp_path):
     p=tmp_path/"guided.jsonl"
-    write_guided(p,Config(games=20,max_plies=4,label_depth=1),policy_depth=1)
+    write_guided(p,Config(games=60,max_plies=2,label_depth=1),policy_depth=1)
     splits=read_dataset(p)
     assert all(splits[s] for s in splits)
     with pytest.raises(ValueError):

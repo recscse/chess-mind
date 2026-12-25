@@ -1,0 +1,39 @@
+name: Experiment V2
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/chess_mind/experiment_v2.py'
+      - '.github/workflows/experiment-v2.yml'
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e .
+      - run: python -m chess_mind.experiment_v2 --output experiment-v2
+      - run: |
+          python - <<'PY'
+          import json, pathlib, os
+          r=json.loads(pathlib.Path("experiment-v2/report.json").read_text())
+          a=r["arena"]
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+              f.write("# Held-out value experiment\n\n")
+              f.write(f"Validation MSE: {r['validation_initial_mse']:.6f} → {r['validation_mse']:.6f}\n\n")
+              f.write(f"Test MSE: {r['test_mse']:.6f}; zero baseline: {r['test_zero_mse']:.6f}\n\n")
+              f.write(f"Neural score: {a['neural_score_rate']}; completed: {a['completed']}/{a['games']}\n")
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experiment-v2
+          path: experiment-v2/
+          if-no-files-found: warn

@@ -37,7 +37,7 @@ def test_forced_mate_in_two():
     assert search(b, 3).score == MATE-3
 
 def test_poisoned_capture():
-    b = chess.Board('q6k/8/8/8/8/8/r7/Q6K w - - 0 1')
+    b = chess.Board('q6k/8/8/8/8/8/r7/Q5K1 w - - 0 1')
     poisoned = chess.Move.from_uci('a1a2')
     assert poisoned in b.legal_moves
     c = b.copy(stack=True)

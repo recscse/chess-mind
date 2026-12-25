@@ -40,12 +40,13 @@ def main():
     def run_search(snapshot, depth, budget, event):
         started = time.monotonic()
         deadline = None if budget is None else started + budget
-        fallback = next(iter(snapshot.legal_moves), None)
+        legal = sorted(snapshot.legal_moves, key=lambda move: move.uci())
+        fallback = legal[0] if legal else None
         best = fallback
         try:
             for d in range(1, depth + 1):
                 result = search(snapshot, d, should_stop=lambda: event.is_set() or (deadline is not None and time.monotonic() >= deadline))
-                if result.move is not None:
+                if result.move in legal:
                     best = result.move
                 score = result.score if snapshot.turn == chess.WHITE else -result.score
                 if abs(score) > MATE - 1000:
@@ -60,7 +61,7 @@ def main():
                     break
         except SearchStopped:
             pass
-        emit("bestmove " + (best.uci() if best else "0000"))
+        emit("bestmove " + (best.uci() if best is not None and best in legal else fallback.uci() if fallback is not None else "0000"))
     for line in sys.stdin:
         tokens = line.split()
         if not tokens:

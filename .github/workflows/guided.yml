@@ -1,0 +1,31 @@
+name: Guided data smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/chess_mind/guided.py'
+      - 'tests/test_guided.py'
+      - '.github/workflows/guided.yml'
+  workflow_dispatch:
+jobs:
+  guided:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e .
+      - run: pytest -q tests/test_guided.py
+      - run: python -m chess_mind.guided guided.jsonl --games 30 --max-plies 16 --policy-depth 2 --label-depth 2 --seed 42
+      - run: python -m chess_mind.value guided.jsonl guided.npz --epochs 30 --seed 42
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guided-data-smoke
+          path: |
+            guided.jsonl
+            guided.npz
+          retention-days: 30

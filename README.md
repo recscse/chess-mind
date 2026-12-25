@@ -21,10 +21,15 @@ python -m pytest -v
 python -m chess_mind --color white --depth 2
 python -m chess_mind --color black --depth 2
 ```
+Run the small, hand-authored learning smoke benchmark (not a playing-strength test):
+```bash
+python -m chess_mind.benchmark --epochs 10 --depth 1
+python -m chess_mind.benchmark --epochs 10 --depth 1 --adversarial
+```
 Enter e2e4, g1f3, a7a8q or quit. Use small depths until performance is measured.
 
 ## Design
-See [architecture and research plan](docs/architecture.md). The neural model is not implemented. Scores are centipawns or mate-distance scores, not probabilities. FEN alone does not retain repetition history.
+See [architecture and research plan](docs/architecture.md). The experimental NumPy future ranker and its smoke benchmark are implemented; no trained strength is established. Classical search scores are centipawns or mate-distance scores, not probabilities. FEN alone does not retain repetition history.
 
 ## Status
 Prototype. Runtime verification depends on CI or a network-enabled Python environment. No measured strength or trained model yet.

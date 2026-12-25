@@ -28,5 +28,5 @@ def test_timed_and_interruptible_search():
             next(iter(analysis))
             analysis.stop()
             final = analysis.wait()
-            assert final.get("pv", [None])[0] in board.legal_moves
+            assert final.move in board.legal_moves
         engine.ping()

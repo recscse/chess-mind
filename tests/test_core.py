@@ -7,7 +7,9 @@ def test_start_and_encoding():
     g = Game()
     x, meta = g.encode()
     assert len(g.legal_moves()) == 20 and x.shape == (18,8,8)
-    assert x[:12].sum() == 32 and x[0,1,4] == 1 and x[7,6,4] == 1
+    assert x[:12].sum() == 32 and x[0,1,4] == 1 and x[6,6,4] == 1
+    assert x[5,0,4] == 1 and x[11,7,4] == 1
+    assert x[7,6,4] == 0
     g.push('e2e4')
     x, meta = g.encode()
     assert not g.board.turn and x[17,2,4] == 1

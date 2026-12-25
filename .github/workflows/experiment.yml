@@ -1,0 +1,26 @@
+name: Neural experiment
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/chess_mind/experiment.py'
+      - '.github/workflows/experiment.yml'
+  workflow_dispatch:
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e .
+      - run: python -m chess_mind.experiment artifacts --games 60 --holdout-games 12 --plies 8 --depth 2 --epochs 30 --seed 42
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neural-experiment
+          path: artifacts/
+          retention-days: 30

@@ -1,0 +1,7 @@
+# First external-seed neural experiment
+
+Run: python -m chess_mind.experiment artifacts
+
+Protocol: random legal games, seed 42 training/validation/internal test; independently generated external seed 1043. Both start from standard initial chess position. External set is not opening-family isolated: common initial positions and early prefixes can overlap; do not call it an independent position holdout or strength benchmark. Training uses only the first dataset; external set is evaluated after checkpoint reload. Labels are shallow material alpha-beta estimates, not ground truth chess values. Search comparison is same depth, not same nodes or wall time. Report MSE against labels and zero predictor, move agreement and actual node/time totals. No win-rate or playing strength claim. Fixed seeds and single-thread BLAS in CI improve repeatability; timing is hardware dependent.
+
+Artifacts: training.jsonl, holdout.jsonl, value.npz, report.json. The report includes training dataset hash and model metadata. Keep generated artifacts outside source control. GitHub Actions uploads them with 30-day retention. To repeat locally, install project and run the command above. To make a larger exploratory run pass explicit arguments. Before architecture selection, build opening-family-disjoint and tactical holdouts and run multiple seeds. This smoke experiment validates end-to-end execution, not scientific superiority.

@@ -5,21 +5,21 @@ from pathlib import Path
 import chess
 from .dataset import Config, generate, write_jsonl
 from .search import search
-from .value import ValueNet, compare, features, target, train
+from .value import load_checkpoint, compare, features, target, train
 import numpy as np
 
-def experiment(out, games=60, holdout_games=12, plies=8, depth=2, epochs=30, seed=42):
+def experiment(out, games=60, holdout_games=12, plies=8, depth=2, epochs=30, seed=42, architecture="dense"):
     if min(games,holdout_games,plies,depth,epochs) < 1:
         raise ValueError("experiment dimensions must be positive")
     out = Path(out)
     out.mkdir(parents=True,exist_ok=True)
     dataset = out/"training.jsonl"
     holdout = out/"holdout.jsonl"
-    checkpoint = out/"value.npz"
+    checkpoint = out/(architecture+".npz")
     write_jsonl(dataset,Config(seed=seed,games=games,max_plies=plies,label_depth=depth))
     write_jsonl(holdout,Config(seed=seed+1001,games=holdout_games,max_plies=plies,label_depth=depth))
-    report = train(dataset,checkpoint,epochs=epochs,seed=seed)
-    model, metadata = ValueNet.load(checkpoint)
+    report = train(dataset,checkpoint,epochs=epochs,seed=seed,architecture=architecture)
+    model, metadata = load_checkpoint(checkpoint)
     if report != metadata:
         raise RuntimeError("checkpoint metadata mismatch")
     boards, predictions, labels = [],[],[]
@@ -37,7 +37,7 @@ def experiment(out, games=60, holdout_games=12, plies=8, depth=2, epochs=30, see
     y=np.asarray(labels)
     p=np.asarray(predictions)
     comparisons=compare(model,boards,depth=depth)
-    result={"protocol":"random_legal_external_seed_v1","config":{"games":games,
+    result={"architecture":architecture,"protocol":"random_legal_external_seed_v1","config":{"games":games,
             "holdout_games":holdout_games,"plies":plies,"depth":depth,"epochs":epochs,
             "seed":seed,"holdout_seed":seed+1001},"training":report,
             "external":{"positions":len(y),"mse":float(np.mean((p-y)**2)),
@@ -60,8 +60,9 @@ def main():
     p.add_argument("--depth",type=int,default=2)
     p.add_argument("--epochs",type=int,default=30)
     p.add_argument("--seed",type=int,default=42)
+    p.add_argument("--architecture",choices=("dense","cnn"),default="dense")
     a=p.parse_args()
-    experiment(a.output,a.games,a.holdout_games,a.plies,a.depth,a.epochs,a.seed)
+    experiment(a.output,a.games,a.holdout_games,a.plies,a.depth,a.epochs,a.seed,a.architecture)
 
 if __name__=="__main__":
     main()

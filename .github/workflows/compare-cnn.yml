@@ -1,0 +1,27 @@
+name: Dense CNN comparison
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/chess_mind/experiment.py'
+      - 'src/chess_mind/compare_cnn.py'
+      - '.github/workflows/compare-cnn.yml'
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e .
+      - run: python -m chess_mind.compare_cnn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dense-cnn-comparison
+          path: comparison/
+          retention-days: 30

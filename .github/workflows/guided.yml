@@ -18,8 +18,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -e .
-      - run: pytest -q tests/test_guided.py
+      - run: pip install -e . pytest
+      - run: python -m pytest -q tests/test_guided.py
       - run: python -m chess_mind.guided guided.jsonl --games 30 --max-plies 16 --policy-depth 2 --label-depth 2 --seed 42
       - run: python -m chess_mind.value guided.jsonl guided.npz --epochs 30 --seed 42
       - uses: actions/upload-artifact@v4

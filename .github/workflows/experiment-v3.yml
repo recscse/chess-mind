@@ -1,0 +1,39 @@
+name: Experiment V3
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/chess_mind/experiment_v3.py'
+      - '.github/workflows/experiment-v3.yml'
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e .
+      - run: python -m chess_mind.experiment_v3 --output experiment-v3
+      - run: |
+          python - <<'PY'
+          import json, pathlib, os
+          r=json.loads(pathlib.Path("experiment-v3/report.json").read_text())
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+              f.write("# V3 positional teacher and architecture comparison\n\n")
+              for name,m in r["models"].items():
+                  f.write(f"{name}: test MSE {m['test_mse']:.6f}; tactical {m['tactical']['correct']}/{m['tactical']['total']}\n\n")
+              f.write(f"Teacher tactical: {r['teacher_tactical']['correct']}/{r['teacher_tactical']['total']}\n\n")
+              f.write(f"Arena: {r['arena']}\n")
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: experiment-v3
+          path: experiment-v3/
+          if-no-files-found: warn

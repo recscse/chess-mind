@@ -12,3 +12,6 @@ test = ["pytest>=7,<9"]
 pythonpath = ["src"]
 [project.scripts]
 chess-mind = "chess_mind.__main__:main"
+
+[tool.setuptools.package-data]
+chess_mind = ["web.html"]

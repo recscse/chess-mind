@@ -1,0 +1,80 @@
+"""Local interactive chess board. Run: python -m chess_mind.web"""
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+from urllib.parse import urlsplit
+import chess
+from chess_mind.search import search
+
+def position(moves):
+    if not isinstance(moves, list) or len(moves) > 500:
+        raise ValueError("invalid move history")
+    board = chess.Board()
+    for raw in moves:
+        if board.is_game_over(claim_draw=False):
+            raise ValueError("game already finished")
+        move = chess.Move.from_uci(raw)
+        if move not in board.legal_moves:
+            raise ValueError("illegal move: " + raw)
+        board.push(move)
+    return board
+
+def state(board, result=None):
+    outcome = board.outcome(claim_draw=False)
+    return dict(fen=board.fen(), turn="white" if board.turn else "black",
+        legal=[m.uci() for m in board.legal_moves],
+        history=[m.uci() for m in board.move_stack],
+        status=str(outcome.termination.name) if outcome else "playing",
+        winner=("white" if outcome.winner else "black") if outcome and outcome.winner is not None else None,
+        engine=None if result is None else dict(move=result.move.uci() if result.move else None,
+            score=result.score, nodes=result.nodes, seconds=result.seconds,
+            pv=[m.uci() for m in result.pv]))
+
+def dispatch(data):
+    board = position(data.get("moves", []))
+    action = data.get("action", "state")
+    if action == "move":
+        move = chess.Move.from_uci(data["move"])
+        if move not in board.legal_moves:
+            raise ValueError("illegal move")
+        board.push(move)
+    elif action == "engine":
+        depth = data.get("depth", 2)
+        if type(depth) is not int or not 1 <= depth <= 3:
+            raise ValueError("depth must be 1 to 3")
+        result = search(board, depth)
+        if result.move is not None:
+            board.push(result.move)
+        return state(board, result)
+    elif action != "state":
+        raise ValueError("unknown action")
+    return state(board)
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if urlsplit(self.path).path != "/":
+            self.send_error(404); return
+        body = files("chess_mind").joinpath("web.html").read_bytes()
+        self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def do_POST(self):
+        if self.path != "/api":
+            self.send_error(404); return
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            if not 0 < n <= 65536: raise ValueError("invalid request size")
+            data = json.loads(self.rfile.read(n))
+            if not isinstance(data, dict): raise ValueError("expected object")
+            body = json.dumps(dispatch(data)).encode(); code = 200
+        except (ValueError, KeyError, TypeError, json.JSONDecodeError) as e:
+            body = json.dumps({"error": str(e)}).encode(); code = 400
+        self.send_response(code); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
+def main():
+    with ThreadingHTTPServer(("127.0.0.1", 8765), Handler) as server:
+        print("Chess Mind: http://127.0.0.1:8765", flush=True)
+        server.serve_forever()
+
+if __name__ == "__main__":
+    main()

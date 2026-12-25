@@ -63,6 +63,9 @@ class ValueNet:
             p -= lr*g
         return loss
 
+    def parameters(self):
+        return (self.w,self.b,self.v,self.c)
+
     def save(self, path, metadata):
         with open(path, "wb") as f:
             np.savez_compressed(f, w=self.w,b=self.b,v=self.v,c=self.c,
@@ -82,6 +85,19 @@ class ValueNet:
                 raise ValueError("nonfinite checkpoint")
             model.w,model.b,model.v,model.c = arrays
         return model, meta
+
+def load_cnn_class():
+    from .cnn import ConvValueNet
+    return ConvValueNet
+
+def load_checkpoint(path):
+    with np.load(path, allow_pickle=False) as z:
+        meta = json.loads(str(z["metadata"]))
+    if meta.get("architecture","dense") == "dense":
+        return ValueNet.load(path)
+    if meta["architecture"] == "cnn":
+        return load_cnn_class().load(path)
+    raise ValueError("unknown checkpoint architecture")
 
 def read_dataset(path):
     splits = {s: [] for s in ("train","validation","test")}
@@ -115,23 +131,27 @@ def arrays(rows):
 def mse(model,x,y):
     return float(np.mean((model.forward(x)[1]-y)**2))
 
-def train(path, checkpoint, epochs=20, lr=.01, hidden=32, seed=0):
+def train(path, checkpoint, epochs=20, lr=.01, hidden=32, seed=0, architecture="dense"):
     if epochs < 1:
         raise ValueError("epochs must be positive")
     data = read_dataset(path)
     xt,yt = arrays(data["train"])
     xv,yv = arrays(data["validation"])
-    model = ValueNet(hidden,seed)
+    model = ValueNet(hidden,seed) if architecture == "dense" else load_cnn_class()(hidden,seed) if architecture == "cnn" else None
+    if model is None:
+        raise ValueError("unknown architecture")
     best, best_epoch, best_params = float("inf"),0,None
     for epoch in range(1,epochs+1):
         model.fit_epoch(xt,yt,lr)
         val = mse(model,xv,yv)
         if val < best:
             best,best_epoch = val,epoch
-            best_params = [p.copy() for p in (model.w,model.b,model.v,model.c)]
-    model.w,model.b,model.v,model.c = best_params
+            best_params = [p.copy() for p in model.parameters()]
+    for p, best_p in zip(model.parameters(),best_params):
+        p[...] = best_p
     report = {"dataset_sha256":hashlib.sha256(Path(path).read_bytes()).hexdigest(),
               "feature_version":FEATURE_VERSION,"hidden":hidden,"seed":seed,"lr":lr,
+              "architecture":architecture,
               "epochs":epochs,"selected_epoch":best_epoch,"train_positions":len(yt),
               "validation_positions":len(yv),"test_positions":len(data["test"]),
               "train_mse":mse(model,xt,yt),"validation_mse":best,
@@ -167,8 +187,9 @@ def main(argv=None):
     p.add_argument("--lr",type=float,default=.01)
     p.add_argument("--hidden",type=int,default=32)
     p.add_argument("--seed",type=int,default=0)
+    p.add_argument("--architecture",choices=("dense","cnn"),default="dense")
     a=p.parse_args(argv)
-    print(json.dumps(train(a.dataset,a.checkpoint,a.epochs,a.lr,a.hidden,a.seed),sort_keys=True))
+    print(json.dumps(train(a.dataset,a.checkpoint,a.epochs,a.lr,a.hidden,a.seed,a.architecture),sort_keys=True))
 
 if __name__ == "__main__":
     main()

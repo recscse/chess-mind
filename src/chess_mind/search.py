@@ -15,7 +15,10 @@ class Result:
     nodes: int
     seconds: float
 
-def search(board, depth, evaluator=None):
+class SearchStopped(Exception):
+    pass
+
+def search(board, depth, evaluator=None, should_stop=None):
     if depth < 0:
         raise ValueError('depth must be nonnegative')
     b = board.copy(stack=True)
@@ -23,6 +26,8 @@ def search(board, depth, evaluator=None):
     start = perf_counter()
     def visit(d, alpha, beta, ply):
         nonlocal nodes
+        if should_stop is not None and should_stop():
+            raise SearchStopped()
         nodes += 1
         outcome = b.outcome(claim_draw=False)
         if outcome is not None:

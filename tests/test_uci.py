@@ -18,3 +18,15 @@ def test_uci_engine():
         board.push(result.move)
         result = engine.play(board, chess.engine.Limit(depth=2))
         assert result.move in board.legal_moves
+
+def test_timed_and_interruptible_search():
+    with chess.engine.SimpleEngine.popen_uci([sys.executable, "-m", "chess_mind.uci"], timeout=20) as engine:
+        board = chess.Board()
+        result = engine.play(board, chess.engine.Limit(time=0.05))
+        assert result.move in board.legal_moves
+        with engine.analysis(board, chess.engine.Limit()) as analysis:
+            next(iter(analysis))
+            analysis.stop()
+            final = analysis.wait()
+            assert final.get("pv", [None])[0] in board.legal_moves
+        engine.ping()

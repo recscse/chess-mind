@@ -1,7 +1,9 @@
 """Bounded UCI adapter for the classical Chess Mind search."""
 import sys
+import threading
+import time
 import chess
-from .search import MATE, search
+from .search import MATE, search, SearchStopped
 
 def position(tokens):
     if not tokens:
@@ -23,8 +25,42 @@ def position(tokens):
 
 def main():
     board = chess.Board()
+    lock = threading.Lock()
+    worker = None
+    cancel = None
     def emit(message):
-        print(message, flush=True)
+        with lock:
+            print(message, flush=True)
+    def stop():
+        nonlocal worker, cancel
+        if worker is not None:
+            cancel.set()
+            worker.join()
+            worker = cancel = None
+    def run_search(snapshot, depth, budget, event):
+        started = time.monotonic()
+        deadline = None if budget is None else started + budget
+        fallback = next(iter(snapshot.legal_moves), None)
+        best = fallback
+        try:
+            for d in range(1, depth + 1):
+                result = search(snapshot, d, should_stop=lambda: event.is_set() or (deadline is not None and time.monotonic() >= deadline))
+                if result.move is not None:
+                    best = result.move
+                score = result.score if snapshot.turn == chess.WHITE else -result.score
+                if abs(score) > MATE - 1000:
+                    mate = (MATE - abs(score) + 1) // 2
+                    score_text = f"mate {mate if score >= 0 else -mate}"
+                else:
+                    score_text = f"cp {score}"
+                ms = max(1, int((time.monotonic() - started) * 1000))
+                pv = " ".join(m.uci() for m in result.pv)
+                emit(f"info depth {d} score {score_text} nodes {result.nodes} time {ms} nps {result.nodes * 1000 // ms} pv {pv}")
+                if event.is_set():
+                    break
+        except SearchStopped:
+            pass
+        emit("bestmove " + (best.uci() if best else "0000"))
     for line in sys.stdin:
         tokens = line.split()
         if not tokens:
@@ -38,37 +74,50 @@ def main():
             elif cmd == "isready":
                 emit("readyok")
             elif cmd == "ucinewgame":
+                stop()
                 board = chess.Board()
             elif cmd == "position":
+                stop()
                 board = position(args)
             elif cmd == "go":
-                if len(args) != 2 or args[0] != "depth":
-                    emit("info string Only go depth N (1-3) is supported")
-                    emit("bestmove 0000")
-                    continue
-                depth = int(args[1])
-                if not 1 <= depth <= 3:
-                    emit("info string Depth must be between 1 and 3")
-                    emit("bestmove 0000")
-                    continue
-                result = search(board, depth)
-                score = result.score if board.turn == chess.WHITE else -result.score
-                if abs(score) > MATE - 1000:
-                    plies = MATE - abs(score)
-                    mate = (plies + 1) // 2
-                    if score < 0:
-                        mate = -mate
-                    score_text = f"mate {mate}"
+                stop()
+                options = {}
+                i = 0
+                while i < len(args):
+                    if args[i] == "infinite":
+                        options["infinite"] = True
+                        i += 1
+                    else:
+                        if i + 1 >= len(args):
+                            raise ValueError("missing go value")
+                        options[args[i]] = int(args[i+1])
+                        i += 2
+                allowed = {"depth", "movetime", "wtime", "btime", "winc", "binc", "movestogo", "infinite"}
+                if not set(options) <= allowed:
+                    raise ValueError("unsupported go option")
+                depth = options.get("depth", 64)
+                if not 1 <= depth <= 64:
+                    raise ValueError("depth must be 1-64")
+                budget = None
+                if "movetime" in options:
+                    budget = max(0, options["movetime"] / 1000)
                 else:
-                    score_text = f"cp {score}"
-                ms = max(1, int(result.seconds * 1000))
-                pv = " ".join(m.uci() for m in result.pv)
-                emit(f"info depth {depth} score {score_text} nodes {result.nodes} time {ms} nps {result.nodes * 1000 // ms} pv {pv}")
-                emit("bestmove " + (result.move.uci() if result.move else "0000"))
-            elif cmd == "quit":
-                break
+                    clock = "wtime" if board.turn == chess.WHITE else "btime"
+                    inc = "winc" if board.turn == chess.WHITE else "binc"
+                    if clock in options:
+                        remaining = max(0, options[clock])
+                        allocation = remaining / max(1, options.get("movestogo", 30)) + max(0, options.get(inc, 0)) * 0.75
+                        budget = max(0, min(allocation, remaining * 0.1) - 20) / 1000
+                if budget is None and not options.get("infinite") and "depth" not in options:
+                    raise ValueError("go requires a depth, time or infinite")
+                cancel = threading.Event()
+                worker = threading.Thread(target=run_search, args=(board.copy(stack=True), depth, budget, cancel))
+                worker.start()
             elif cmd == "stop":
-                emit("info string Search is synchronous; stop cannot interrupt it")
+                stop()
+            elif cmd == "quit":
+                stop()
+                break
             elif cmd in ("setoption", "ponderhit"):
                 continue
         except (ValueError, IndexError) as exc:

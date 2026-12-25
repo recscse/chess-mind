@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1450" viewBox="0 0 1200 1450" role="img" aria-labelledby="title desc">
+<title id="title">Chess Mind: future-state evaluation architecture</title><desc id="desc">Four panels illustrate legal chess transitions, feature planes, a shared dense neural evaluator, and adversarial reply selection. Example scores are illustrative.</desc>
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#6f83a4"/></marker>
+<linearGradient id="bg" x2="1" y2="1"><stop stop-color="#0c1525"/><stop offset="1" stop-color="#111f34"/></linearGradient>
+<linearGradient id="blue" x2="1" y2="1"><stop stop-color="#67d5ff"/><stop offset="1" stop-color="#8b8aff"/></linearGradient>
+<g id="board"><rect width="192" height="192" rx="5" fill="#e8d9bb"/><path d="M24 0v192M48 0v192M72 0v192M96 0v192M120 0v192M144 0v192M168 0v192M0 24h192M0 48h192M0 72h192M0 96h192M0 120h192M0 144h192M0 168h192" stroke="#a18f75" stroke-width=".6" opacity=".65"/><path d="M24 0h24v24H24zm48 0h24v24H72zm48 0h24v24h-24zm48 0h24v24h-24z" fill="#b8a88c" opacity=".6"/></g>
+<g id="grid"><rect width="112" height="112" rx="5" fill="#15263c" stroke="#4c6281"/><path d="M14 0v112M28 0v112M42 0v112M56 0v112M70 0v112M84 0v112M98 0v112M0 14h112M0 28h112M0 42h112M0 56h112M0 70h112M0 84h112M0 98h112" stroke="#344b69" stroke-width=".7"/></g>
+</defs>
+<style>
+text{font-family:Inter,Segoe UI,Arial,sans-serif;fill:#eaf2ff} .muted{fill:#a6b7d1;font-size:17px}.small{fill:#9cb0cb;font-size:14px}.label{font-size:18px;font-weight:600}.heading{font-size:28px;font-weight:700}.num{font-size:16px;font-weight:700;fill:#71d7ff}.math{font-family:Georgia,serif;font-size:27px;font-style:italic}.line{stroke:#6f83a4;stroke-width:2;fill:none;marker-end:url(#arrow)}.accent{fill:#6fe1bb}.warm{fill:#ffc989}.panel{fill:#111e32;stroke:#2b405e;stroke-width:1.3}.neuron{fill:#193354;stroke:#76c7ff;stroke-width:1.5}
+</style>
+<rect width="1200" height="1450" rx="20" fill="url(#bg)"/>
+<text x="55" y="67" font-size="20" letter-spacing="5" fill="#71d7ff">CHESS MIND / RESEARCH NOTE 01</text>
+<text x="55" y="116" font-size="43" font-weight="700">Evaluate the future, not just the move.</text>
+<text x="55" y="151" class="muted">One shared evaluator. Exact chess transitions. Two action-scoring strategies.</text>
+<!-- panel 1 -->
+<rect x="40" y="185" width="1120" height="295" rx="20" class="panel"/>
+<text x="65" y="225" class="num">01 / WORLD MODEL</text><text x="65" y="260" class="heading">A move is a transition between worlds</text>
+<g transform="translate(80 278)"><use href="#board"/><text x="110" y="164" font-size="34" fill="#fff" text-anchor="middle">♙</text><text x="0" y="215" class="label">Current state S</text></g>
+<path d="M300 374H420" class="line"/><text x="360" y="355" text-anchor="middle" class="math">a = e2e4</text><text x="360" y="398" text-anchor="middle" class="small">legal move</text>
+<g transform="translate(445 278)"><use href="#board"/><rect x="96" y="96" width="24" height="24" fill="#6fe1bb" opacity=".45"/><text x="108" y="116" font-size="34" fill="#fff" text-anchor="middle">♙</text><text x="0" y="215" class="label">Future state S′</text></g>
+<path d="M660 374H775" class="line"/>
+<text x="800" y="335" class="math">S′ = T(S, a)</text><text x="800" y="372" class="muted">Exact rules engine</text><text x="800" y="402" class="small">Pawn: e2 → e4</text><text x="800" y="427" class="small">Next turn: Black</text><text x="800" y="452" class="small">Board shown: relevant piece only</text>
+<!-- panel 2 -->
+<rect x="40" y="505" width="1120" height="295" rx="20" class="panel"/>
+<text x="65" y="545" class="num">02 / STATE ENCODING</text><text x="65" y="580" class="heading">Turn a chess position into numerical features</text>
+<g transform="translate(100 615)"><use href="#grid"/><rect x="56" y="56" width="14" height="14" fill="#71d7ff"/><text x="0" y="137" class="small">Piece occupancy plane</text></g>
+<g transform="translate(265 615)"><use href="#grid"/><rect x="0" y="0" width="112" height="112" fill="#6fe1bb" opacity=".4"/><text x="0" y="137" class="small">Side-to-move plane</text></g>
+<g transform="translate(430 615)"><use href="#grid"/><rect x="0" y="0" width="112" height="112" fill="#8b8aff" opacity=".35"/><text x="0" y="137" class="small">Castling-right plane</text></g>
+<path d="M590 670H675" class="line"/><text x="625" y="650" text-anchor="middle" class="small">stack</text>
+<g transform="translate(710 600)"><rect x="30" y="30" width="145" height="145" rx="6" fill="#263a63" stroke="#8b8aff"/><rect x="15" y="15" width="145" height="145" rx="6" fill="#204568" stroke="#71d7ff"/><rect width="145" height="145" rx="6" fill="#18344e" stroke="#6fe1bb"/><path d="M0 36h145M0 72h145M0 108h145M36 0v145M72 0v145M108 0v145" stroke="#6f83a4" opacity=".6"/><text x="72" y="83" class="math" text-anchor="middle">18 × 8 × 8</text></g>
+<path d="M900 670H960" class="line"/><text x="985" y="665" class="math">x ∈ R¹¹⁵²</text><text x="985" y="694" class="small">flatten</text>
+<text x="100" y="770" class="small">12 piece planes + 1 turn + 4 castling + 1 en-passant = 18 planes. Three of the 18 are illustrated.</text>
+<!-- panel 3 -->
+<rect x="40" y="825" width="1120" height="310" rx="20" class="panel"/>
+<text x="65" y="865" class="num">03 / SHARED NEURAL EVALUATOR</text><text x="65" y="900" class="heading">One network evaluates every candidate future</text>
+<text x="100" y="950" class="small">INPUT</text><text x="410" y="950" class="small">HIDDEN / tanh</text><text x="730" y="950" class="small">VALUE HEAD</text>
+<g fill="#71d7ff"><circle cx="150" cy="985" r="5"/><circle cx="150" cy="1005" r="5"/><circle cx="150" cy="1025" r="5"/><circle cx="150" cy="1045" r="5"/><circle cx="150" cy="1065" r="5"/></g><text x="150" y="1090" class="small" text-anchor="middle">1,152 features</text>
+<path d="M160 985L400 975M160 985L400 1000M160 1005L400 1025M160 1025L400 975M160 1025L400 1050M160 1045L400 1000M160 1045L400 1050M160 1065L400 1025" stroke="#5477a3" stroke-width="1.2" opacity=".8"/>
+<g class="neuron"><circle cx="410" cy="975" r="10"/><circle cx="410" cy="1000" r="10"/><circle cx="410" cy="1025" r="10"/><circle cx="410" cy="1050" r="10"/></g><text x="410" y="1090" class="small" text-anchor="middle">32 hidden units (4 shown)</text>
+<path d="M420 975L720 1025M420 1000L720 1025M420 1025L720 1025M420 1050L720 1025" stroke="#5477a3" stroke-width="1.2"/>
+<circle cx="740" cy="1025" r="20" fill="#234f55" stroke="#6fe1bb" stroke-width="2"/><text x="740" y="1031" text-anchor="middle" font-size="19">v</text>
+<path d="M765 1025H865" class="line"/><text x="890" y="1010" class="math accent">Vθ(S′)</text><text x="890" y="1040" class="small">−1 … +1</text>
+<text x="100" y="1120" class="small">Dense MLP: 1,152 → 32 → 1  /  36,929 trainable parameters at default size. Scores are not win probabilities.</text>
+<!-- panel 4 -->
+<rect x="40" y="1160" width="1120" height="245" rx="20" class="panel"/>
+<text x="65" y="1200" class="num">04 / ADVERSARIAL BACKUP</text><text x="65" y="1235" class="heading">A good move must survive the opponent’s best reply</text>
+<text x="140" y="1290" class="label" text-anchor="middle">White root</text>
+<path d="M220 1285L345 1265M220 1290L345 1340" class="line"/>
+<text x="365" y="1270" class="label">Move A</text><text x="365" y="1345" class="label">Move B</text>
+<path d="M450 1265H560M450 1340H560" class="line"/>
+<text x="580" y="1260" class="math warm">−0.9, +0.6</text><text x="580" y="1335" class="math accent">+0.3, +0.5</text>
+<text x="580" y="1285" class="small">Black selects minimum</text><text x="580" y="1360" class="small">Black selects minimum</text>
+<path d="M750 1265H815M750 1340H815" class="line"/>
+<text x="835" y="1265" class="math warm">−0.9</text><text x="835" y="1340" class="math accent">+0.3</text>
+<text x="955" y="1265" class="small">rejected</text><text x="955" y="1340" class="label accent">White chooses B</text>
+<text x="100" y="1385" class="small">Illustrative scores only. Actual code evaluates all legal replies; Black-root selection reverses min/max.</text>
+</svg>

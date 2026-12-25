@@ -1,0 +1,43 @@
+name: Neural versus classical benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/chess_mind/neural_arena.py'
+      - 'src/chess_mind/value.py'
+      - 'src/chess_mind/search.py'
+      - '.github/workflows/neural-arena.yml'
+jobs:
+  tournament:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e '.[test]'
+      - name: Train dense value network and play 100 paired games
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: python -m chess_mind.neural_arena --games 100 --depth 1 --seed 42 --max-plies 120 --output neural-arena
+      - name: Publish summary
+        run: |
+          python - <<'PY'
+          import json, os
+          d=json.load(open('neural-arena.json'))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              f.write('## Neural vs classical — same search depth\n\n')
+              f.write('|Metric|Value|\n|---|---:|\n')
+              for k in ('games','wins','draws','losses','completed','unfinished','neural_score_rate','depth'):
+                  f.write(f'|{k}|{d[k]}|\n')
+              f.write(f"\nTraining positions: {d['training']['positions']}; teacher depth: 2. Training MSE is not a held-out metric.\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neural-arena-results
+          path: |
+            neural-arena.json
+            neural-arena.pgn
+            neural-arena.npz
+          if-no-files-found: error

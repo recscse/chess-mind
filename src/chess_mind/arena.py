@@ -18,9 +18,12 @@ def play(depth_white=1, depth_black=2, seed=42, max_plies=200):
         if board.is_game_over(claim_draw=True):
             break
         depth = depth_white if board.turn == chess.WHITE else depth_black
-        # Seeded ordering only selects among legal moves; search itself is deterministic.
-        result = search(board, depth)
-        move = result.move or rng.choice(list(board.legal_moves))
+        # Seeded two-ply opening supplies reproducible variation across matches.
+        if len(board.move_stack) < 2:
+            move = rng.choice(sorted(board.legal_moves, key=lambda m: m.uci()))
+        else:
+            result = search(board, depth)
+            move = result.move
         if move not in board.legal_moves:
             raise RuntimeError("engine returned illegal move")
         board.push(move)
@@ -36,7 +39,7 @@ def tournament(games=4, depth_a=1, depth_b=2, seed=42, max_plies=200):
     score = 0.0
     for i in range(games):
         a_white = i % 2 == 0
-        game = play(depth_a if a_white else depth_b, depth_b if a_white else depth_a, seed+i, max_plies)
+        game = play(depth_a if a_white else depth_b, depth_b if a_white else depth_a, seed+i//2, max_plies)
         result = game.headers["Result"]
         if result != "*":
             score += 0.5 if result == "1/2-1/2" else float((result == "1-0") == a_white)

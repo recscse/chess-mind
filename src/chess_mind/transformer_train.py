@@ -97,7 +97,8 @@ def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,s
         history.append(entry)
         if val['policy_loss']+val['wdl_loss']<best:
             best=val['policy_loss']+val['wdl_loss']
-            save_checkpoint(checkpoint,model,{'dataset_sha256':manifest['normalized_sha256'],'metrics':val,'epoch':epoch,'seed':seed})
+            save_checkpoint(checkpoint,model,{'dataset_sha256':manifest['normalized_sha256'],'metrics':val,'epoch':epoch,'seed':seed,'source_sha256':manifest.get('source_sha256'),
+                'training':{'lr':lr,'batch_size':batch_size,'policy_weight':policy_weight,'value_weight':value_weight,'soft_policy_weight':soft_policy_weight}})
         Path(report).write_text(json.dumps({'preset':preset,'parameters':model.parameter_count(),'device':device,'seed':seed,
             'dataset_sha256':manifest['normalized_sha256'],'source_sha256':manifest.get('source_sha256'),
             'config':cfg.__dict__,'training':{'epochs':epochs,'batch_size':batch_size,'lr':lr,'warmup':warmup,'policy_weight':policy_weight,'value_weight':value_weight,'soft_policy_weight':soft_policy_weight},

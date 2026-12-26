@@ -1,0 +1,85 @@
+name: TM-001 full real-data experiment
+on:
+  push:
+    paths:
+      - .github/workflows/tm001-full.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  train-and-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      OMP_NUM_THREADS: 2
+      MKL_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install CPU dependencies
+        run: python -m pip install -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+      - name: Stream official evaluation and independent puzzle sources
+        run: |
+          mkdir -p data/tm001-full artifacts/tm001-full
+          python - <<'PY'
+          import csv,hashlib,io,json,urllib.request,zstandard
+          sources=[
+            ('https://database.lichess.org/lichess_db_eval.jsonl.zst','data/evals.jsonl',250000,'jsonl'),
+            ('https://database.lichess.org/lichess_db_puzzle.csv.zst','data/puzzles.csv',1000,'csv')]
+          manifest={}
+          for url,path,limit,kind in sources:
+            h=hashlib.sha256();count=0
+            with urllib.request.urlopen(url,timeout=120) as response:
+              meta={'url':url,'etag':response.headers.get('ETag'),'last_modified':response.headers.get('Last-Modified'),'selection':'first records in official stream'}
+              with zstandard.ZstdDecompressor().stream_reader(response) as stream, io.TextIOWrapper(stream,encoding='utf-8',newline='') as src, open(path,'w',encoding='utf-8',newline='') as dst:
+                if kind=='jsonl':
+                  for line in src:
+                    if count>=limit:break
+                    json.loads(line);dst.write(line);h.update(line.encode());count+=1
+                else:
+                  reader=csv.DictReader(src);writer=csv.DictWriter(dst,fieldnames=reader.fieldnames);writer.writeheader()
+                  for row in reader:
+                    if count>=limit:break
+                    writer.writerow(row);count+=1
+            if count!=limit:raise RuntimeError(f'insufficient source records: {count}/{limit}')
+            meta.update(records=count,subset_sha256=h.hexdigest());manifest[kind]=meta
+          open('artifacts/tm001-full/sources.json','w').write(json.dumps(manifest,indent=2))
+          PY
+      - name: Prepare and audit 100000 positions
+        run: |
+          python -m chess_mind.transformer_data --source data/evals.jsonl --output data/tm001-full --limit 100000
+          python -m chess_mind.tm001_audit --data data/tm001-full --output artifacts/tm001-full/audit.json
+          cp data/tm001-full/manifest.json artifacts/tm001-full/dataset-manifest.json
+      - name: Train tiny Transformer for 10 epochs
+        run: |
+          python -m chess_mind.transformer_train --data data/tm001-full --checkpoint artifacts/tm001-full/tm001.pt --report artifacts/tm001-full/training.json --preset tiny --epochs 10 --batch-size 128 --lr 0.0003 --seed 42 --device cpu
+      - name: Evaluate held-out policy and WDL
+        run: python -m chess_mind.transformer_eval --data data/tm001-full --checkpoint artifacts/tm001-full/tm001.pt --output artifacts/tm001-full/evaluation.json
+      - name: Evaluate independent Lichess puzzles
+        run: python -m chess_mind.transformer_puzzles --checkpoint artifacts/tm001-full/tm001.pt --csv data/puzzles.csv --output artifacts/tm001-full/puzzles.json
+      - name: Prepare fixed paired arena openings
+        run: |
+          python - <<'PY'
+          import chess
+          lines=['e2e4 e7e5 g1f3 b8c6 f1b5','e2e4 c7c5 g1f3 d7d6 d2d4 c5d4','e2e4 e7e6 d2d4 d7d5','e2e4 c7c6 d2d4 d7d5','d2d4 d7d5 c2c4 e7e6','d2d4 g8f6 c2c4 g7g6','c2c4 e7e5 b1c3 g8f6','g1f3 d7d5 c2c4']
+          with open('data/arena-openings.txt','w') as f:
+            for line in lines:
+              b=chess.Board()
+              for u in line.split():b.push_uci(u)
+              f.write(b.fen()+'\n')
+          PY
+      - name: Paired raw-policy arena against material depth 1
+        run: python -m chess_mind.transformer_arena --checkpoint artifacts/tm001-full/tm001.pt --openings data/arena-openings.txt --output artifacts/tm001-full/arena-material.json --material-depth 1 --max-plies 160 --seed 42
+      - name: Paired Transformer search arena against material depth 1
+        run: python -m chess_mind.transformer_arena --checkpoint artifacts/tm001-full/tm001.pt --openings data/arena-openings.txt --output artifacts/tm001-full/arena-search-material.json --material-depth 1 --transformer-depth 2 --max-plies 160 --seed 42
+      - name: Upload experiment evidence and checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tm001-full-${{ github.run_id }}
+          path: artifacts/tm001-full/
+          if-no-files-found: warn
+          retention-days: 30

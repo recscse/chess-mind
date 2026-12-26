@@ -32,7 +32,7 @@ Enter e2e4, g1f3, a7a8q or quit. Use small depths until performance is measured.
 See [architecture and research plan](docs/architecture.md). The experimental NumPy future ranker and its smoke benchmark are implemented; no trained strength is established. Classical search scores are centipawns or mate-distance scores, not probabilities. FEN alone does not retain repetition history.
 
 ## Status
-Prototype. Runtime verification depends on CI or a network-enabled Python environment. Experimental trained checkpoints exist; playing strength is not established.
+v0.2 stabilization in progress. Classical and experimental neural checkpoints can be loaded for local play. CI is the acceptance gate; playing strength is not established.
 
 ## License
 MIT. Dependencies have separate licenses.
@@ -43,7 +43,7 @@ Run `python -m chess_mind.web`, then open http://127.0.0.1:8765. Play as either 
 
 ## UCI adapter (experimental)
 
-Launch `python -m chess_mind.uci` from a compatible chess GUI using the Python executable and module arguments, or via a shell launcher. Standard handshake, position history and fixed-depth searches 1–3 are supported. Iterative deepening, movetime, basic clock allocation, infinite search and interruptible stop are implemented. Tournament-grade time management remains uncalibrated. UCI scores are side-to-move relative. Run `python -m pytest tests/test_uci.py -v` to exercise the adapter through python-chess's UCI client.
+Launch `python -m chess_mind.uci` from a compatible chess GUI using the Python executable and module arguments, or via a shell launcher. Standard handshake, position history and fixed-depth searches 1–64 are accepted (use small depths for this prototype). Iterative deepening, movetime, basic clock allocation, infinite search and interruptible stop are implemented. Tournament-grade time management remains uncalibrated. UCI scores are side-to-move relative. Run `python -m pytest tests/test_uci.py tests/test_web.py -v` to exercise UCI and web integration. Bare `go` and `go infinite` start indefinite analysis; `stop` returns the last completed legal move or a deterministic legal fallback.
 
 ## Verified research status and roadmap
 

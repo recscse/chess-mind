@@ -7,7 +7,7 @@ from .transformer_data import iter_jsonl,validate_splits,legal_actions
 from .transformer_model import load_checkpoint,predict
 
 def evaluate_positions(model,rows,prior=None):
-    n=0;top=[0,0,0];uniform=[0.,0.,0.];wdl_loss=0.;brier=0.;conf=[];acc=[]
+    n=0;top=[0,0,0];uniform=[0.,0.,0.];wdl_loss=0.;brier=0.;conf=[];acc=[];targets=[]
     for r in rows:
         b=chess.Board(r['fen']);moves,p,w=predict(model,b);n+=1
         target=r['policy'][0];order=p.argsort(descending=True)
@@ -15,7 +15,7 @@ def evaluate_positions(model,rows,prior=None):
             top[j]+=target in {moves[i].uci() for i in order[:k]}
             uniform[j]+=min(k,len(moves))/len(moves)
         y=torch.tensor(r['wdl']);wdl_loss-=float((y*w.clamp_min(1e-12).log()).sum());brier+=float(((w-y)**2).sum())
-        conf.append(float(w.max()));acc.append(int(w.argmax()==y.argmax()))
+        conf.append(float(w.max()));acc.append(float(y[int(w.argmax())]));targets.append(r['wdl'])
     if not n:raise ValueError('empty test split')
     if prior is None:raise ValueError('provide training-only WDL prior')
     ece=0.
@@ -24,7 +24,7 @@ def evaluate_positions(model,rows,prior=None):
         if ids:ece+=len(ids)/n*abs(sum(conf[j] for j in ids)/len(ids)-sum(acc[j] for j in ids)/len(ids))
     return {'positions':n,'top1':top[0]/n,'top3':top[1]/n,'top5':top[2]/n,
             'uniform_top1':uniform[0]/n,'uniform_top3':uniform[1]/n,'uniform_top5':uniform[2]/n,
-            'wdl_cross_entropy':wdl_loss/n,'prior_cross_entropy':sum(-p*math.log(max(q,1e-12)) for p,q in zip(prior,prior)),
+            'wdl_cross_entropy':wdl_loss/n,'prior_cross_entropy':sum(sum(-p*math.log(max(q,1e-12)) for p,q in zip(y,prior)) for y in targets)/n,
             'brier':brier/n,'ece_10':ece}
 
 def main():

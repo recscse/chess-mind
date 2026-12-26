@@ -121,6 +121,9 @@ Play a trained checkpoint:
 ```bash
 python -m chess_mind.web --checkpoint transformer.pt
 python -m chess_mind.uci --checkpoint transformer.pt
+# Explicit WDL-value search (depth controlled by GUI or web UI):
+python -m chess_mind.web --checkpoint transformer.pt --transformer-mode search
+python -m chess_mind.uci --checkpoint transformer.pt --transformer-mode search
 ```
 
-The Transformer adapter is raw policy (0-ply), not Transformer+search. UCI emits WDL as an info string rather than claiming a centipawn conversion. Existing classical and NumPy checkpoint paths remain available. The current CI workflow tests tensor shapes, legal masking, test-only overfitting, checkpoint round-trip, data contracts and existing controls; real-data training, GPU throughput, puzzle and arena results are separate experiments. No strength, novelty, calibrated outcome probability or paper-ready claim is established by smoke tests.
+Raw mode is 0-ply. Search mode uses the existing alpha-beta engine with a monotonic White-relative WDL utility scaled by 10,000 as an internal proxy; it is not calibrated centipawns. UCI emits WDL and proxy information as info strings rather than claiming a centipawn conversion. Add `--transformer-depth 1` or higher to arena commands for explicit search-backed evaluation; default 0 is raw. Existing classical and NumPy checkpoint paths remain available. The current CI workflow tests tensor shapes, legal masking, test-only overfitting, checkpoint round-trip, data contracts and existing controls; real-data training, GPU throughput, puzzle and arena results are separate experiments. No strength, novelty, calibrated outcome probability or paper-ready claim is established by smoke tests.

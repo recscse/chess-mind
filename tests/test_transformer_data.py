@@ -10,6 +10,7 @@ def test_prepare_deduplicates_and_records_provenance(tmp_path):
     src=tmp_path/'unit_only.jsonl';src.write_text(json.dumps(raw)+'\n'+json.dumps(raw)+'\n')
     manifest=prepare(src,tmp_path/'out')
     assert sum(manifest['counts'].values())==1
+    assert len(manifest['source_sha256'])==64 and len(manifest['normalized_sha256'])==64
     rows={s:list(iter_jsonl(tmp_path/'out'/(s+'.jsonl'))) for s in ('train','validation','test')}
     assert validate_splits(rows)==1
     record=next(iter(next(v for v in rows.values() if v)))

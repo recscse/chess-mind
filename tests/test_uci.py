@@ -1,4 +1,7 @@
 import sys
+import subprocess
+import threading
+import queue
 import chess
 import chess.engine
 from chess_mind.uci import position
@@ -30,3 +33,47 @@ def test_timed_and_interruptible_search():
             final = analysis.wait()
             assert final.move in board.legal_moves
         engine.ping()
+
+def test_raw_bare_go_and_immediate_stop():
+    """Bare go is emitted by python-chess for an empty Limit."""
+    proc = subprocess.Popen([sys.executable, "-u", "-m", "chess_mind.uci"],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True)
+    lines = queue.Queue()
+    def read():
+        for line in proc.stdout:
+            lines.put(line.strip())
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    def send(line):
+        proc.stdin.write(line + "\n")
+        proc.stdin.flush()
+    def until(prefix):
+        while True:
+            line = lines.get(timeout=10)
+            if line.startswith(prefix):
+                return line
+    try:
+        send("uci")
+        until("uciok")
+        send("isready")
+        until("readyok")
+        for command in ("go", "go infinite"):
+            send("position startpos")
+            send(command)
+            send("stop")
+            line = until("bestmove")
+            assert chess.Move.from_uci(line.split()[1]) in chess.Board().legal_moves
+        send("position startpos")
+        send("go movetime 1")
+        line = until("bestmove")
+        assert chess.Move.from_uci(line.split()[1]) in chess.Board().legal_moves
+        send("quit")
+        assert proc.wait(timeout=10) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        proc.stdin.close()
+        proc.stdout.close()
+        proc.stderr.close()

@@ -59,3 +59,66 @@ Next acceptance gates:
 5. Promote a model only after independent tactical and game benchmarks. Add the original transformer and learned future aggregation only as controlled comparisons.
 
 The current CNN is a small two-convolution scalar value prototype, not the full residual W/D/L network in the design. Search remains explicit; the future ranker is experimental. No novelty, Elo or production strength claim is made.
+
+## Optional PyTorch Transformer V1 (experimental)
+
+The optional policy/WDL Transformer is separate from the existing NumPy controls. It uses 64 square tokens plus one global metadata token, Pre-LN attention blocks, candidate-conditioned legal move scoring (including all underpromotions), and a White-relative WDL head. Illegal candidates are masked to negative infinity before softmax. Missing clock/history information from evaluation-only FENs is explicitly marked unavailable; full repetition history is not encoded.
+
+Install and run CPU tests:
+
+```bash
+python -m pip install -e '.[test,transformer]'
+python -m pytest tests/test_transformer_model.py tests/test_transformer_data.py tests/test_transformer_train_eval.py -v
+python -m pytest -v
+```
+
+Prepare the official Lichess Stockfish evaluation dump (large download; disk requirements depend on the current dump):
+
+```bash
+curl -L https://database.lichess.org/lichess_db_eval.jsonl.zst -o lichess_db_eval.jsonl.zst
+python -m chess_mind.transformer_data --source lichess_db_eval.jsonl.zst --output data/transformer --limit 100000
+```
+
+The source SHA-256 is computed over the entire input file, even when limiting accepted positions. The normalized dataset hash, split counts, teacher depth/PV count and WDL conversion are recorded. The limit counts unique accepted positions; malformed or unsupported records are counted as rejected. This path requires real Lichess JSONL or JSONL.zst and does not silently substitute material search. A local Stockfish labeling generator is not included in V1. Engine-derived WDL uses the versioned python-chess sf16.1 conversion at assumed ply 30; it is a teacher estimate, not an observed outcome. Soft policy labels use deepest available PVs and a fixed 100-centipawn temperature; they are not winning probabilities.
+
+Train on a CUDA GPU (Colab/Kaggle T4 is a target, not verified here):
+
+```bash
+python -m chess_mind.transformer_train --data data/transformer --checkpoint transformer.pt --report run.json --preset tiny --epochs 10 --batch-size 32 --device cuda --seed 42
+```
+
+Optional deepest-PV soft policy supervision: add `--soft-policy-weight 0.5`. Training uses AdamW, warmup/cosine scheduling, gradient clipping, and CUDA bf16/fp16 where available. Checkpoints use `torch.load(..., weights_only=True)`; retain only trusted checkpoints. The report records validation metrics, throughput and measured parameter count. The constant-prior baseline is computed from training WDL targets only.
+
+Held-out raw policy/WDL evaluation:
+
+```bash
+python -m chess_mind.transformer_eval --data data/transformer --checkpoint transformer.pt --output heldout.json
+```
+
+Prepare a separate held-out Lichess puzzle CSV (do not use a puzzle subset previously used for model selection):
+
+```bash
+curl -L https://database.lichess.org/lichess_db_puzzle.csv.zst -o lichess_db_puzzle.csv.zst
+python -c "import zstandard; i=open('lichess_db_puzzle.csv.zst','rb'); o=open('lichess_db_puzzle.csv','wb'); zstandard.ZstdDecompressor().copy_stream(i,o); i.close(); o.close()"
+python -m chess_mind.transformer_puzzles --checkpoint transformer.pt --csv lichess_db_puzzle.csv --output puzzles.json
+```
+
+Puzzle scoring requires exact agreement with the supplied solution line and is not a proof that alternative moves fail. Terminal setup positions are excluded; immediate mating solutions are reported as ordinary non-terminal puzzle positions. No raw-policy terminal shortcut is used.
+
+For a paired arena, supply an independent text file of valid starting FENs (one per line; no opening book is used during play):
+
+```bash
+python -m chess_mind.transformer_arena --checkpoint transformer.pt --openings heldout_openings.fen --material-depth 1 --max-plies 200 --output material_arena.json
+python -m chess_mind.transformer_arena --checkpoint transformer.pt --openings heldout_openings.fen --stockfish /path/to/stockfish --stockfish-nodes 10000 --max-plies 200 --output stockfish_arena.json
+```
+
+Arena uses paired colors and `claim_draw=True`, reports unfinished separately, and estimates relative Elo uncertainty by paired bootstrap. The raw Transformer is 0-ply; Stockfish and material caps are explicitly different computational budgets. Do not compare those scores as equal-compute architecture results.
+
+Play a trained checkpoint:
+
+```bash
+python -m chess_mind.web --checkpoint transformer.pt
+python -m chess_mind.uci --checkpoint transformer.pt
+```
+
+The Transformer adapter is raw policy (0-ply), not Transformer+search. UCI emits WDL as an info string rather than claiming a centipawn conversion. Existing classical and NumPy checkpoint paths remain available. The current CI workflow tests tensor shapes, legal masking, test-only overfitting, checkpoint round-trip, data contracts and existing controls; real-data training, GPU throughput, puzzle and arena results are separate experiments. No strength, novelty, calibrated outcome probability or paper-ready claim is established by smoke tests.

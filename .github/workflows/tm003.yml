@@ -1,5 +1,8 @@
 name: TM-003 resumable action experiment
 on:
+  push:
+    paths:
+      - .github/workflows/tm003.yml
   workflow_dispatch:
     inputs:
       parent_run:
@@ -24,8 +27,8 @@ jobs:
     env:
       OMP_NUM_THREADS: 2
       MKL_NUM_THREADS: 2
-      TRAIN_LABELS: ${{ inputs.train_labels }}
-      NODES: ${{ inputs.nodes }}
+      TRAIN_LABELS: ${{ inputs.train_labels || '1000' }}
+      NODES: ${{ inputs.nodes || '1000' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,7 +41,7 @@ jobs:
       - name: Download actual trained TM-001 parent
         uses: actions/download-artifact@v4
         with:
-          name: tm001-full-${{ inputs.parent_run }}
+          name: tm001-full-${{ inputs.parent_run || '51895653367' }}
           run-id: ${{ inputs.parent_run }}
           github-token: ${{ github.token }}
           path: artifacts/parent
@@ -75,7 +78,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y stockfish
           for split in train validation test; do
-            case "$split" in train) limit="$TRAIN_LABELS";; *) limit=2000;; esac
+            case "$split" in train) limit="$TRAIN_LABELS";; *) limit=200;; esac
             python -m chess_mind.transformer_action_labels --source "data/prepared/$split.jsonl" --output "data/$split-labels.jsonl" --engine /usr/games/stockfish --nodes "$NODES" --candidates 8 --limit "$limit" --report "artifacts/tm003/$split-labels.json"
           done
       - name: Train action head with durable epoch checkpoints

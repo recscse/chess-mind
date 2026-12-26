@@ -8,6 +8,7 @@ import chess
 from chess_mind.search import search
 
 ENGINE_EVALUATOR = None
+ENGINE_POLICY = None
 ENGINE_NAME = 'classical'
 
 def position(moves):
@@ -32,7 +33,8 @@ def state(board, result=None):
         winner=("white" if outcome.winner else "black") if outcome and outcome.winner is not None else None,
         engine=None if result is None else dict(move=result.move.uci() if result.move else None,
             score=result.score, nodes=result.nodes, seconds=result.seconds,
-            pv=[m.uci() for m in result.pv], evaluator=ENGINE_NAME))
+            pv=[m.uci() for m in result.pv], evaluator=ENGINE_NAME,
+            wdl=list(result.wdl) if hasattr(result, 'wdl') else None))
 
 def dispatch(data):
     board = position(data.get("moves", []))
@@ -46,7 +48,7 @@ def dispatch(data):
         depth = data.get("depth", 2)
         if type(depth) is not int or not 1 <= depth <= 3:
             raise ValueError("depth must be 1 to 3")
-        result = search(board, depth, evaluator=ENGINE_EVALUATOR)
+        result = ENGINE_POLICY.choose(board) if ENGINE_POLICY is not None else search(board, depth, evaluator=ENGINE_EVALUATOR)
         if result.move is not None:
             board.push(result.move)
         return state(board, result)
@@ -77,10 +79,16 @@ class Handler(BaseHTTPRequestHandler):
 
 def configure_engine(checkpoint=None):
     """Load a validated checkpoint before serving; None selects classical search."""
-    global ENGINE_EVALUATOR, ENGINE_NAME
+    global ENGINE_EVALUATOR, ENGINE_POLICY, ENGINE_NAME
     if checkpoint is None:
-        ENGINE_EVALUATOR, ENGINE_NAME = None, "classical"
+        ENGINE_EVALUATOR, ENGINE_POLICY, ENGINE_NAME = None, None, "classical"
         return
+    if str(checkpoint).endswith('.pt'):
+        from chess_mind.transformer_agent import TransformerPolicy
+        ENGINE_POLICY = TransformerPolicy(checkpoint)
+        ENGINE_EVALUATOR, ENGINE_NAME = None, 'transformer raw policy (0-ply)'
+        return
+    ENGINE_POLICY = None
     from chess_mind.value import load_checkpoint
     model, metadata = load_checkpoint(checkpoint)
     ENGINE_EVALUATOR = model.evaluate_cp
@@ -88,7 +96,7 @@ def configure_engine(checkpoint=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--checkpoint', help='trained .npz value checkpoint')
+    parser.add_argument('--checkpoint', help='trained .npz value or .pt transformer checkpoint')
     args = parser.parse_args()
     configure_engine(args.checkpoint)
     with ThreadingHTTPServer(("127.0.0.1", 8765), Handler) as server:

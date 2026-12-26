@@ -15,29 +15,35 @@ def load_rows(root):
     return rows
 
 def collate(rows):
-    squares=[];metadata=[];actions=[];targets=[];wdl=[]
+    squares=[];metadata=[];actions=[];targets=[];wdl=[];soft=[]
     for r in rows:
         b=chess.Board(r['fen']);moves,a=legal_actions(b);lookup={m.uci():i for i,m in enumerate(moves)}
         if len(r['policy'])!=1 or r['policy'][0] not in lookup:raise ValueError('expected one legal best-move label')
         s,g=encode_state(b,r.get('history_available',False));squares.append(s);metadata.append(g);actions.append(a)
         targets.append(lookup[r['policy'][0]]);wdl.append(r['wdl'])
+        distribution=r.get('policy_soft',{r['policy'][0]:1.})
+        if any(m not in lookup for m in distribution) or abs(sum(distribution.values())-1)>1e-5:raise ValueError('invalid soft policy')
+        soft.append([distribution.get(m.uci(),0.) for m in moves])
     n=max(map(len,actions));mask=[];padded=[]
     for a in actions:
         mask.append([True]*len(a)+[False]*(n-len(a)));padded.append(a+[(0,0,0)]*(n-len(a)))
     return (torch.tensor(squares),torch.tensor(metadata,dtype=torch.float32),torch.tensor(padded),
-            torch.tensor(mask),torch.tensor(targets),torch.tensor(wdl,dtype=torch.float32))
+            torch.tensor(mask),torch.tensor(targets),torch.tensor(wdl,dtype=torch.float32),
+            torch.tensor([q+[0.]*(n-len(q)) for q in soft],dtype=torch.float32))
 
-def losses(model,batch,policy_weight=1.,value_weight=1.):
-    sq,meta,a,mask,t,w=batch;logits,v=model(sq,meta,a,mask)
+def losses(model,batch,policy_weight=1.,value_weight=1.,soft_policy_weight=0.):
+    sq,meta,a,mask,t,w,q=batch;logits,v=model(sq,meta,a,mask)
     lp=F.cross_entropy(logits,t);lv=-(w*F.log_softmax(v,-1)).sum(-1).mean()
-    return policy_weight*lp+value_weight*lv,lp,lv,logits,v
+    logp=F.log_softmax(logits,-1).masked_fill(~mask,0.)
+    soft=-(q*logp).sum(-1).mean()
+    return policy_weight*lp+value_weight*lv+soft_policy_weight*soft,lp,lv,logits,v
 
 @torch.inference_mode()
 def evaluate(model,loader,device,prior):
     model.eval();n=0;lp=lv=top1=top3=brier=0.;confidence=[];correct=[]
     for batch in loader:
         batch=[x.to(device) for x in batch];_,p,v,logits,values=losses(model,batch)
-        t,w=batch[-2:];k=len(t);n+=k;lp+=p.item()*k;lv+=v.item()*k
+        t,w=batch[4:6];k=len(t);n+=k;lp+=p.item()*k;lv+=v.item()*k
         order=logits.argsort(-1,descending=True);top1+=(order[:,0]==t).sum().item()
         top3+=(order[:,:3]==t[:,None]).any(-1).sum().item()
         probs=values.softmax(-1);brier+=((probs-w)**2).sum(-1).sum().item()
@@ -50,7 +56,7 @@ def evaluate(model,loader,device,prior):
     return {'policy_loss':lp/n,'wdl_loss':lv/n,'top1':top1/n,'top3':top3/n,'brier':brier/n,'ece_10':ece,
             'prior_wdl_loss':sum(-p*math.log(max(q,1e-12)) for p,q in zip(prior,prior))}
 
-def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,seed=42,device='auto',warmup=0.1,policy_weight=1.,value_weight=1.):
+def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,seed=42,device='auto',warmup=0.1,policy_weight=1.,value_weight=1.,soft_policy_weight=0.):
     if epochs<1 or batch_size<1 or not 0<=warmup<1:raise ValueError('invalid training configuration')
     random.seed(seed);torch.manual_seed(seed)
     if torch.cuda.is_available():torch.cuda.manual_seed_all(seed)
@@ -76,7 +82,7 @@ def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,s
         for batch in train_loader:
             batch=[x.to(device) for x in batch];opt.zero_grad(set_to_none=True)
             with torch.autocast(device_type=device,dtype=dtype,enabled=device=='cuda'):
-                loss,_,_,_,_=losses(model,batch,policy_weight,value_weight)
+                loss,_,_,_,_=losses(model,batch,policy_weight,value_weight,soft_policy_weight)
             scaler.scale(loss).backward();scaler.unscale_(opt);torch.nn.utils.clip_grad_norm_(model.parameters(),1.)
             scaler.step(opt);scaler.update();sched.step()
             k=len(batch[0]);seen+=k;train_loss+=loss.item()*k
@@ -97,7 +103,7 @@ def main():
     p.add_argument('--preset',choices=('tiny','small','base'),default='tiny');p.add_argument('--epochs',type=int,default=10)
     p.add_argument('--batch-size',type=int,default=32);p.add_argument('--lr',type=float,default=3e-4);p.add_argument('--seed',type=int,default=42)
     p.add_argument('--device',choices=('auto','cpu','cuda'),default='auto');p.add_argument('--warmup',type=float,default=.1)
-    p.add_argument('--policy-weight',type=float,default=1.);p.add_argument('--value-weight',type=float,default=1.)
+    p.add_argument('--policy-weight',type=float,default=1.);p.add_argument('--value-weight',type=float,default=1.);p.add_argument('--soft-policy-weight',type=float,default=0.)
     print(json.dumps(train(**vars(p.parse_args()))[-1],indent=2))
 
 if __name__=='__main__':main()

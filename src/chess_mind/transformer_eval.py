@@ -10,7 +10,7 @@ from .transformer_model import load_checkpoint,predict
 def evaluate_positions(model,rows,prior=None):
     n=0;top=[0,0,0];uniform=[0.,0.,0.];wdl_loss=0.;brier=0.;conf=[];acc=[];targets=[]
     for r in rows:
-        b=chess.Board(r['fen']);moves,p,w=predict(model,b);n+=1
+        b=chess.Board(r['fen']);moves,p,w=predict(model,b,clocks_known=r.get('clocks_known',False),history_available=r.get('history_available',False));n+=1
         target=r['policy'][0];order=p.argsort(descending=True)
         for j,k in enumerate((1,3,5)):
             top[j]+=target in {moves[i].uci() for i in order[:k]}
@@ -34,7 +34,7 @@ def stockfish_acpl(model,rows,binary,nodes):
     losses=[];skipped=0
     with chess.engine.SimpleEngine.popen_uci(binary) as engine:
         for r in rows:
-            b=chess.Board(r['fen']);moves,p,_=predict(model,b);chosen=moves[int(p.argmax())]
+            b=chess.Board(r['fen']);moves,p,_=predict(model,b,clocks_known=r.get('clocks_known',False),history_available=r.get('history_available',False));chosen=moves[int(p.argmax())]
             best=engine.analyse(b,chess.engine.Limit(nodes=nodes))['score'].pov(b.turn).score()
             played=engine.analyse(b,chess.engine.Limit(nodes=nodes),root_moves=[chosen])['score'].pov(b.turn).score()
             if best is None or played is None:skipped+=1;continue

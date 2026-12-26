@@ -37,10 +37,13 @@ def run(checkpoint,openings,output,material_depth=1,stockfish=None,stockfish_dep
     neural=lambda b:agent.choose(b,max(1,transformer_depth)).move
     fens=[line.strip() for line in Path(openings).read_text().splitlines() if line.strip() and not line.startswith('#')]
     if not fens:raise ValueError('provide nonempty held-out opening FEN list')
-    engine=None
+    engine=None;engine_id=None
     if stockfish:
         if sum(x is not None for x in (stockfish_depth,stockfish_nodes,stockfish_time))!=1:raise ValueError('specify exactly one Stockfish depth, nodes or time cap')
         engine=chess.engine.SimpleEngine.popen_uci(stockfish)
+        options={k:v for k,v in {'Threads':1,'Hash':64}.items() if k in engine.options}
+        if options:engine.configure(options)
+        engine_id=dict(engine.id)
         opponent=lambda b:engine.play(b,chess.engine.Limit(depth=stockfish_depth,nodes=stockfish_nodes,time=stockfish_time)).move
         label='stockfish'
     else:
@@ -51,6 +54,7 @@ def run(checkpoint,openings,output,material_depth=1,stockfish=None,stockfish_dep
         if engine:engine.quit()
     result={'opponent':label,'openings':len(fens),'max_plies':max_plies,'material_depth':material_depth if not stockfish else None,
             'stockfish_cap':{'depth':stockfish_depth,'nodes':stockfish_nodes,'time':stockfish_time} if stockfish else None,
+            'stockfish_id':engine_id,
             'transformer_depth':transformer_depth,'transformer_mode':'raw' if transformer_depth==0 else 'wdl-value search',
             'metrics':summary(pairs,seed),'pairs':pairs,'checkpoint_metadata':meta}
     Path(output).write_text(json.dumps(result,indent=2));return result

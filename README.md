@@ -105,7 +105,7 @@ python -c "import zstandard; i=open('lichess_db_puzzle.csv.zst','rb'); o=open('l
 python -m chess_mind.transformer_puzzles --checkpoint transformer.pt --csv lichess_db_puzzle.csv --output puzzles.json
 ```
 
-Puzzle scoring requires exact agreement with the supplied solution line and is not a proof that alternative moves fail. Terminal setup positions are excluded; immediate mating solutions are reported as ordinary non-terminal puzzle positions. No raw-policy terminal shortcut is used.
+Puzzle scoring requires exact agreement with the supplied solution line and is not a proof that alternative moves fail. Terminal setup positions and terminal solution steps are excluded from the non-terminal accuracy metric. Puzzles with no remaining non-terminal decision are reported separately. No raw-policy terminal shortcut is used.
 
 For a paired arena, supply an independent text file of valid starting FENs (one per line; no opening book is used during play):
 

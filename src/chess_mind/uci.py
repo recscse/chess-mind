@@ -96,6 +96,10 @@ def main():
                 allowed = {"depth", "movetime", "wtime", "btime", "winc", "binc", "movestogo", "infinite"}
                 if not set(options) <= allowed:
                     raise ValueError("unsupported go option")
+                # python-chess Limit() emits bare "go" (no limit tokens).
+                # Treat it as indefinite analysis, rather than rejecting a client request.
+                if not options:
+                    options["infinite"] = True
                 depth = options.get("depth", 64)
                 if not 1 <= depth <= 64:
                     raise ValueError("depth must be 1-64")

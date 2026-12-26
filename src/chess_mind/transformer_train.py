@@ -20,7 +20,7 @@ def collate(rows):
     for r in rows:
         b=chess.Board(r['fen']);moves,a=legal_actions(b);lookup={m.uci():i for i,m in enumerate(moves)}
         if len(r['policy'])!=1 or r['policy'][0] not in lookup:raise ValueError('expected one legal best-move label')
-        s,g=encode_state(b,r.get('history_available',False));squares.append(s);metadata.append(g);actions.append(a)
+        s,g=encode_state(b,r.get('history_available',False),r.get('clocks_known',r.get('history_available',False)));squares.append(s);metadata.append(g);actions.append(a)
         targets.append(lookup[r['policy'][0]]);wdl.append(r['wdl'])
         distribution=r.get('policy_soft',{r['policy'][0]:1.})
         if any(m not in lookup for m in distribution) or abs(sum(distribution.values())-1)>1e-5:raise ValueError('invalid soft policy')

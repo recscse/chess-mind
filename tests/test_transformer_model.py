@@ -11,6 +11,8 @@ def test_state_and_legal_moves():
     squares,meta=encode_state(b)
     assert len(squares)==64 and squares[0]==4 and squares[4]==6 and squares[63]==10
     assert len(meta)==12 and meta[9:]==[0,0,0]
+    _,known=encode_state(b,history_available=False,clocks_known=True)
+    assert known[9:]==[1,1,0] and known[8]>0
     assert len(legal_actions(b)[0])==20
     for fen,expected in [
         ('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1',{'e1g1','e1c1'}),

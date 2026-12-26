@@ -28,11 +28,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--checkpoint', help='raw Transformer .pt checkpoint')
     parser.add_argument('--device', default='cpu')
+    parser.add_argument('--transformer-mode', choices=('raw','search'), default='raw')
     args = parser.parse_args()
     policy = None
     if args.checkpoint:
         from .transformer_agent import TransformerPolicy
-        policy = TransformerPolicy(args.checkpoint, args.device)
+        policy = TransformerPolicy(args.checkpoint, args.device, args.transformer_mode)
     board = chess.Board()
     lock = threading.Lock()
     worker = None
@@ -57,10 +58,11 @@ def main():
                 if not legal:
                     emit('bestmove 0000')
                     return
-                result = policy.choose(snapshot)
+                result = policy.choose(snapshot, depth, should_stop=lambda: event.is_set() or (deadline is not None and time.monotonic() >= deadline))
                 w, draw, loss = result.wdl
-                emit(f'info string raw transformer WDL white={w:.6f} draw={draw:.6f} black={loss:.6f} time_ms={int(result.seconds*1000)}')
-                emit('bestmove ' + result.move.uci())
+                emit(f'info string transformer {policy.mode} WDL white={w:.6f} draw={draw:.6f} black={loss:.6f} time_ms={int(result.seconds*1000)}')
+                if result.score is not None: emit(f'info string WDL utility proxy={result.score} nodes={result.nodes}')
+                emit('bestmove ' + (result.move.uci() if result.move else fallback.uci()))
                 return
             for d in range(1, depth + 1):
                 result = search(snapshot, d, should_stop=lambda: event.is_set() or (deadline is not None and time.monotonic() >= deadline))

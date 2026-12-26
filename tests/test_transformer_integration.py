@@ -19,7 +19,8 @@ def test_web_raw_transformer(checkpoint):
     try:
         state=web.dispatch({'action':'engine','moves':['e2e4'],'depth':3})
         result=state['engine']
-        assert result['move'] in {m.uci() for m in chess.Board().legal_moves} or result['move'] in state['history']
+        before=chess.Board();before.push_uci('e2e4')
+        assert result['move'] in {m.uci() for m in before.legal_moves}
         assert result['score'] is None and len(result['wdl'])==3 and abs(sum(result['wdl'])-1)<1e-5
         assert '0-ply' in state['evaluator']
     finally:web.configure_engine(None)

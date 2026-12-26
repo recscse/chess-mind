@@ -81,10 +81,15 @@ def lichess_record(raw,source='lichess_eval'):
     if not labels: raise ValueError('no principal variations')
     depth=max(v[0] for v in labels.values())
     selected=[(u,v) for u,v in labels.items() if v[0]==depth]
-    best=max(selected,key=lambda uv:uv[1][1] if board.turn else -uv[1][1])
+    utility=lambda v:v[1] if board.turn else -v[1]
+    best=max(selected,key=lambda uv:utility(uv[1]))
+    # Soft teacher distribution over observed deepest-PV candidates only.
+    # Temperature is 100 cp; mate scores are clipped for numerical stability.
+    weights=[math.exp(max(-50,min(50,utility(v)/100))) for _,v in selected]
+    z=sum(weights);soft={u:w/z for (u,_),w in zip(selected,weights)}
     return {'schema':SCHEMA,'fen':canonical_fen(board),'position_hash':position_hash(board),
             'source':source,'group':raw.get('game_id'),'history_available':False,
-            'policy':[best[0]],'wdl':score_wdl(best[1][2]),'wdl_source':'converted_sf16.1',
+            'policy':[best[0]],'policy_soft':soft,'policy_temperature_cp':100,'wdl':score_wdl(best[1][2]),'wdl_source':'converted_sf16.1',
             'depth':depth,'pv_count':len(selected),'knodes':best[1][3]}
 
 def validate_splits(rows):
@@ -98,6 +103,10 @@ def validate_splits(rows):
 
 def prepare(source,output,limit=None):
     if not source: raise ValueError('Provide --source Lichess JSONL/.zst or a Stockfish labeling pipeline; no material fallback.')
+    if limit is not None and limit<1: raise ValueError('limit must be positive')
+    source_digest=hashlib.sha256()
+    with Path(source).open('rb') as raw_source:
+        for chunk in iter(lambda:raw_source.read(1024*1024),b''):source_digest.update(chunk)
     out=Path(output);out.mkdir(parents=True,exist_ok=True)
     files={s:(out/(s+'.jsonl')).open('w',encoding='utf-8') for s in SPLITS}
     seen=set();counts=dict.fromkeys(SPLITS,0);rejected=0;digest=hashlib.sha256()
@@ -113,8 +122,8 @@ def prepare(source,output,limit=None):
     finally:
         for f in files.values():f.close()
     manifest={'schema':SCHEMA,'source':str(source),'normalized_sha256':digest.hexdigest(),
-              'counts':counts,'rejected':rejected,'deduplication':'canonical legal FEN',
-              'wdl_model':'python-chess sf16.1','grouping':'game_id if supplied else position hash'}
+              'source_sha256':source_digest.hexdigest(),'counts':counts,'rejected':rejected,'deduplication':'canonical legal FEN',
+              'wdl_model':'python-chess sf16.1, assumed ply 30; teacher estimate','grouping':'game_id if supplied else position hash'}
     (out/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     return manifest
 

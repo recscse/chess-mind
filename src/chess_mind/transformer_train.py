@@ -76,7 +76,7 @@ def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,s
         return .5*(1+math.cos(math.pi*(step-warm)/max(1,total-warm)))
     sched=torch.optim.lr_scheduler.LambdaLR(opt,schedule)
     dtype=torch.bfloat16 if device=='cuda' and torch.cuda.is_bf16_supported() else torch.float16
-    scaler=torch.amp.GradScaler('cuda',enabled=device=='cuda' and dtype==torch.float16)
+    scaler=torch.cuda.amp.GradScaler(enabled=device=='cuda' and dtype==torch.float16)
     best=float('inf');history=[]
     for epoch in range(1,epochs+1):
         start=time.perf_counter();model.train();seen=0;train_loss=0.

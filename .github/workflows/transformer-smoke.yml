@@ -3,13 +3,17 @@ on:
   push:
     paths:
       - 'src/chess_mind/transformer*.py'
+      - 'src/chess_mind/tm001_audit.py'
       - 'tests/test_transformer*.py'
+      - 'tests/test_tm001*.py'
       - 'pyproject.toml'
       - '.github/workflows/transformer-smoke.yml'
   pull_request:
     paths:
       - 'src/chess_mind/transformer*.py'
+      - 'src/chess_mind/tm001_audit.py'
       - 'tests/test_transformer*.py'
+      - 'tests/test_tm001*.py'
       - 'pyproject.toml'
       - '.github/workflows/transformer-smoke.yml'
 jobs:

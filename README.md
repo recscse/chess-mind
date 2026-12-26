@@ -93,6 +93,8 @@ Held-out raw policy/WDL evaluation:
 
 ```bash
 python -m chess_mind.transformer_eval --data data/transformer --checkpoint transformer.pt --output heldout.json
+# Optional teacher-relative ACPL (same fixed node cap per analysis):
+python -m chess_mind.transformer_eval --data data/transformer --checkpoint transformer.pt --output heldout_acpl.json --stockfish /path/to/stockfish --stockfish-nodes 10000
 ```
 
 Prepare a separate held-out Lichess puzzle CSV (do not use a puzzle subset previously used for model selection):

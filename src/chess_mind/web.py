@@ -27,7 +27,7 @@ def state(board, result=None):
     outcome = board.outcome(claim_draw=False)
     return dict(fen=board.fen(), turn="white" if board.turn else "black",
         legal=[m.uci() for m in board.legal_moves],
-        history=[m.uci() for m in board.move_stack],
+        history=[m.uci() for m in board.move_stack], evaluator=ENGINE_NAME,
         status=str(outcome.termination.name) if outcome else "playing",
         winner=("white" if outcome.winner else "black") if outcome and outcome.winner is not None else None,
         engine=None if result is None else dict(move=result.move.uci() if result.move else None,
@@ -75,16 +75,22 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
-def main():
+def configure_engine(checkpoint=None):
+    """Load a validated checkpoint before serving; None selects classical search."""
     global ENGINE_EVALUATOR, ENGINE_NAME
+    if checkpoint is None:
+        ENGINE_EVALUATOR, ENGINE_NAME = None, "classical"
+        return
+    from chess_mind.value import load_checkpoint
+    model, metadata = load_checkpoint(checkpoint)
+    ENGINE_EVALUATOR = model.evaluate_cp
+    ENGINE_NAME = metadata.get("architecture", "dense") + " neural"
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--checkpoint', help='trained .npz value checkpoint')
     args = parser.parse_args()
-    if args.checkpoint:
-        from chess_mind.value import load_checkpoint
-        model, _ = load_checkpoint(args.checkpoint)
-        ENGINE_EVALUATOR = model.evaluate_cp
-        ENGINE_NAME = 'neural'
+    configure_engine(args.checkpoint)
     with ThreadingHTTPServer(("127.0.0.1", 8765), Handler) as server:
         print("Chess Mind: http://127.0.0.1:8765", flush=True)
         server.serve_forever()

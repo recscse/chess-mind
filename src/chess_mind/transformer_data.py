@@ -17,11 +17,12 @@ def split_for(key):
     n=int(hashlib.sha256(key.encode()).hexdigest(),16)%100
     return 'train' if n<80 else 'validation' if n<90 else 'test'
 
-def encode_state(board,history_available=False):
+def encode_state(board,history_available=False,clocks_known=None):
     """a1..h8; empty=0, White P..K=1..6, Black P..K=7..12.
     Global features: turn, WK/WQ/BK/BQ, EP presence/file, log clocks,
     clock-known flags and history availability. Full history is not encoded.
     """
+    if clocks_known is None:clocks_known=history_available
     squares=[]
     for sq in chess.SQUARES:
         p=board.piece_at(sq)
@@ -32,9 +33,9 @@ def encode_state(board,history_available=False):
           float(board.has_queenside_castling_rights(chess.BLACK)),
           float(board.ep_square is not None),
           0 if board.ep_square is None else (chess.square_file(board.ep_square)+1)/8,
-          math.log1p(board.halfmove_clock)/5 if history_available else 0,
-          math.log1p(board.fullmove_number)/8 if history_available else 0,
-          float(history_available),float(history_available),float(history_available)]
+          math.log1p(board.halfmove_clock)/5 if clocks_known else 0,
+          math.log1p(board.fullmove_number)/8 if clocks_known else 0,
+          float(clocks_known),float(clocks_known),float(history_available)]
     return squares,meta
 
 def move_tuple(move):

@@ -2,6 +2,7 @@
 import argparse,json,math
 from pathlib import Path
 import chess
+import chess.engine
 import torch
 from .transformer_data import iter_jsonl,validate_splits,legal_actions
 from .transformer_model import load_checkpoint,predict
@@ -27,13 +28,27 @@ def evaluate_positions(model,rows,prior=None):
             'wdl_cross_entropy':wdl_loss/n,'prior_cross_entropy':sum(sum(-p*math.log(max(q,1e-12)) for p,q in zip(y,prior)) for y in targets)/n,
             'brier':brier/n,'ece_10':ece}
 
+def stockfish_acpl(model,rows,binary,nodes):
+    """Teacher-relative ACPL, fixed node cap per analysis, not match strength."""
+    if nodes<1:raise ValueError('nodes must be positive')
+    losses=[];skipped=0
+    with chess.engine.SimpleEngine.popen_uci(binary) as engine:
+        for r in rows:
+            b=chess.Board(r['fen']);moves,p,_=predict(model,b);chosen=moves[int(p.argmax())]
+            best=engine.analyse(b,chess.engine.Limit(nodes=nodes))['score'].pov(b.turn).score()
+            played=engine.analyse(b,chess.engine.Limit(nodes=nodes),root_moves=[chosen])['score'].pov(b.turn).score()
+            if best is None or played is None:skipped+=1;continue
+            losses.append(max(0,best-played))
+    return {'acpl':sum(losses)/len(losses) if losses else None,'positions':len(losses),'mate_skipped':skipped,'nodes_per_analysis':nodes}
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--data',required=True);p.add_argument('--checkpoint',required=True);p.add_argument('--output',required=True)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--data',required=True);p.add_argument('--checkpoint',required=True);p.add_argument('--output',required=True);p.add_argument('--stockfish');p.add_argument('--stockfish-nodes',type=int,default=10000)
     a=p.parse_args();root=Path(a.data);rows={s:list(iter_jsonl(root/(s+'.jsonl'))) for s in ('train','validation','test')};validate_splits(rows)
     if not rows['train']:raise ValueError('empty training split')
     prior=[sum(r['wdl'][i] for r in rows['train'])/len(rows['train']) for i in range(3)]
     model,meta=load_checkpoint(a.checkpoint)
     result=evaluate_positions(model,rows['test'],prior);result['checkpoint_metadata']=meta
+    if a.stockfish:result['stockfish_acpl']=stockfish_acpl(model,rows['test'],a.stockfish,a.stockfish_nodes)
     Path(a.output).write_text(json.dumps(result,indent=2),encoding='utf-8');print(json.dumps(result,indent=2))
 
 if __name__=='__main__':main()

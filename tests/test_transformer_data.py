@@ -15,7 +15,7 @@ def test_prepare_deduplicates_and_records_provenance(tmp_path):
     assert validate_splits(rows)==1
     record=next(iter(next(v for v in rows.values() if v)))
     assert record['policy']==['e2e4'] and record['depth']==12 and record['pv_count']==2
-    assert record['history_available'] is False and record['wdl_source']=='converted_sf16.1'
+    assert record['history_available'] is False and record['clocks_known'] is False and record['wdl_source']=='converted_sf16.1'
     assert abs(sum(record['wdl'])-1)<1e-9
 
 def test_illegal_teacher_move_is_rejected():

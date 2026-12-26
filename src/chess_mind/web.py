@@ -48,7 +48,7 @@ def dispatch(data):
         depth = data.get("depth", 2)
         if type(depth) is not int or not 1 <= depth <= 3:
             raise ValueError("depth must be 1 to 3")
-        result = ENGINE_POLICY.choose(board) if ENGINE_POLICY is not None else search(board, depth, evaluator=ENGINE_EVALUATOR)
+        result = ENGINE_POLICY.choose(board, depth) if ENGINE_POLICY is not None else search(board, depth, evaluator=ENGINE_EVALUATOR)
         if result.move is not None:
             board.push(result.move)
         return state(board, result)
@@ -77,7 +77,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
-def configure_engine(checkpoint=None):
+def configure_engine(checkpoint=None, transformer_mode='raw'):
     """Load a validated checkpoint before serving; None selects classical search."""
     global ENGINE_EVALUATOR, ENGINE_POLICY, ENGINE_NAME
     if checkpoint is None:
@@ -85,8 +85,8 @@ def configure_engine(checkpoint=None):
         return
     if str(checkpoint).endswith('.pt'):
         from chess_mind.transformer_agent import TransformerPolicy
-        ENGINE_POLICY = TransformerPolicy(checkpoint)
-        ENGINE_EVALUATOR, ENGINE_NAME = None, 'transformer raw policy (0-ply)'
+        ENGINE_POLICY = TransformerPolicy(checkpoint, mode=transformer_mode)
+        ENGINE_EVALUATOR, ENGINE_NAME = None, 'transformer raw policy (0-ply)' if transformer_mode == 'raw' else 'transformer WDL-value search (proxy score)'
         return
     ENGINE_POLICY = None
     from chess_mind.value import load_checkpoint
@@ -97,8 +97,9 @@ def configure_engine(checkpoint=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--checkpoint', help='trained .npz value or .pt transformer checkpoint')
+    parser.add_argument('--transformer-mode', choices=('raw','search'), default='raw')
     args = parser.parse_args()
-    configure_engine(args.checkpoint)
+    configure_engine(args.checkpoint, args.transformer_mode)
     with ThreadingHTTPServer(("127.0.0.1", 8765), Handler) as server:
         print("Chess Mind: http://127.0.0.1:8765", flush=True)
         server.serve_forever()

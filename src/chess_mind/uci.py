@@ -1,5 +1,6 @@
 """Bounded UCI adapter for the classical Chess Mind search."""
 import sys
+import argparse
 import threading
 import time
 import chess
@@ -24,6 +25,14 @@ def position(tokens):
     return board
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--checkpoint', help='raw Transformer .pt checkpoint')
+    parser.add_argument('--device', default='cpu')
+    args = parser.parse_args()
+    policy = None
+    if args.checkpoint:
+        from .transformer_agent import TransformerPolicy
+        policy = TransformerPolicy(args.checkpoint, args.device)
     board = chess.Board()
     lock = threading.Lock()
     worker = None
@@ -44,6 +53,15 @@ def main():
         fallback = legal[0] if legal else None
         best = fallback
         try:
+            if policy is not None:
+                if not legal:
+                    emit('bestmove 0000')
+                    return
+                result = policy.choose(snapshot)
+                w, draw, loss = result.wdl
+                emit(f'info string raw transformer WDL white={w:.6f} draw={draw:.6f} black={loss:.6f} time_ms={int(result.seconds*1000)}')
+                emit('bestmove ' + result.move.uci())
+                return
             for d in range(1, depth + 1):
                 result = search(snapshot, d, should_stop=lambda: event.is_set() or (deadline is not None and time.monotonic() >= deadline))
                 if result.move in legal:

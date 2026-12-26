@@ -1,0 +1,39 @@
+"""Held-out raw policy and WDL evaluation; no search or terminal shortcuts."""
+import argparse,json,math
+from pathlib import Path
+import chess
+import torch
+from .transformer_data import iter_jsonl,validate_splits,legal_actions
+from .transformer_model import load_checkpoint,predict
+
+def evaluate_positions(model,rows,prior=None):
+    n=0;top=[0,0,0];uniform=[0.,0.,0.];wdl_loss=0.;brier=0.;conf=[];acc=[]
+    for r in rows:
+        b=chess.Board(r['fen']);moves,p,w=predict(model,b);n+=1
+        target=r['policy'][0];order=p.argsort(descending=True)
+        for j,k in enumerate((1,3,5)):
+            top[j]+=target in {moves[i].uci() for i in order[:k]}
+            uniform[j]+=min(k,len(moves))/len(moves)
+        y=torch.tensor(r['wdl']);wdl_loss-=float((y*w.clamp_min(1e-12).log()).sum());brier+=float(((w-y)**2).sum())
+        conf.append(float(w.max()));acc.append(int(w.argmax()==y.argmax()))
+    if not n:raise ValueError('empty test split')
+    if prior is None:raise ValueError('provide training-only WDL prior')
+    ece=0.
+    for i in range(10):
+        ids=[j for j,c in enumerate(conf) if i/10<=c<(i+1)/10 or (i==9 and c==1)]
+        if ids:ece+=len(ids)/n*abs(sum(conf[j] for j in ids)/len(ids)-sum(acc[j] for j in ids)/len(ids))
+    return {'positions':n,'top1':top[0]/n,'top3':top[1]/n,'top5':top[2]/n,
+            'uniform_top1':uniform[0]/n,'uniform_top3':uniform[1]/n,'uniform_top5':uniform[2]/n,
+            'wdl_cross_entropy':wdl_loss/n,'prior_cross_entropy':sum(-p*math.log(max(q,1e-12)) for p,q in zip(prior,prior)),
+            'brier':brier/n,'ece_10':ece}
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--data',required=True);p.add_argument('--checkpoint',required=True);p.add_argument('--output',required=True)
+    a=p.parse_args();root=Path(a.data);rows={s:list(iter_jsonl(root/(s+'.jsonl'))) for s in ('train','validation','test')};validate_splits(rows)
+    if not rows['train']:raise ValueError('empty training split')
+    prior=[sum(r['wdl'][i] for r in rows['train'])/len(rows['train']) for i in range(3)]
+    model,meta=load_checkpoint(a.checkpoint)
+    result=evaluate_positions(model,rows['test'],prior);result['checkpoint_metadata']=meta
+    Path(a.output).write_text(json.dumps(result,indent=2),encoding='utf-8');print(json.dumps(result,indent=2))
+
+if __name__=='__main__':main()

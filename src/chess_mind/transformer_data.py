@@ -89,7 +89,7 @@ def lichess_record(raw,source='lichess_eval'):
     weights=[math.exp(max(-50,min(50,utility(v)/100))) for _,v in selected]
     z=sum(weights);soft={u:w/z for (u,_),w in zip(selected,weights)}
     return {'schema':SCHEMA,'fen':canonical_fen(board),'position_hash':position_hash(board),
-            'source':source,'group':raw.get('game_id'),'history_available':False,
+            'source':source,'group':raw.get('game_id'),'history_available':False,'clocks_known':False,
             'policy':[best[0]],'policy_soft':soft,'policy_temperature_cp':100,'wdl':score_wdl(best[1][2]),'wdl_source':'converted_sf16.1',
             'depth':depth,'pv_count':len(selected),'knodes':best[1][3]}
 

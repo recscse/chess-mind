@@ -29,11 +29,11 @@ class TransformerPolicy:
         x=self.model.encode(torch.tensor([sq],device=device),torch.tensor([meta],dtype=torch.float32,device=device))
         w=self.model.value(x[:,0]).softmax(-1)[0]
         return int(round(10000*float(w[0]-w[2])))
-    def choose(self,board,depth=1):
+    def choose(self,board,depth=1,should_stop=None):
         start=perf_counter()
         moves,policy,wdl=predict(self.model,board)
         if self.mode=='search':
-            result=search(board,depth,evaluator=self.evaluate_cp)
+            result=search(board,depth,evaluator=self.evaluate_cp,should_stop=should_stop)
             return PolicyResult(result.move,result.score,result.pv,result.nodes,perf_counter()-start,tuple(float(x) for x in wdl))
         move=moves[int(policy.argmax())]
         return PolicyResult(move,None,(move,),len(moves),perf_counter()-start,tuple(float(x) for x in wdl))

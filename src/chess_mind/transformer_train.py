@@ -1,5 +1,6 @@
 """Train Chess Mind Transformer on prepared real teacher data."""
-import argparse,hashlib,json,math,random,time
+import argparse,hashlib,json,math,os,random,subprocess,time
+os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG',':4096:8')
 from pathlib import Path
 import chess
 import torch
@@ -61,11 +62,14 @@ def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,s
     if epochs<1 or batch_size<1 or not 0<=warmup<1:raise ValueError('invalid training configuration')
     random.seed(seed);torch.manual_seed(seed)
     if torch.cuda.is_available():torch.cuda.manual_seed_all(seed)
-    torch.use_deterministic_algorithms(True,warn_only=True)
+    torch.use_deterministic_algorithms(True)
+    torch.backends.cudnn.deterministic=True;torch.backends.cudnn.benchmark=False
     device='cuda' if device=='auto' and torch.cuda.is_available() else 'cpu' if device=='auto' else device
     if device=='cuda' and not torch.cuda.is_available():raise RuntimeError('CUDA requested but unavailable')
     rows=load_rows(data);manifest=json.loads((Path(data)/'manifest.json').read_text())
-    model=ChessTransformer(Config.preset(preset)).to(device)
+    cfg=Config.preset(preset);model=ChessTransformer(cfg).to(device)
+    try:revision=subprocess.check_output(['git','rev-parse','HEAD'],text=True,stderr=subprocess.DEVNULL).strip()
+    except (OSError,subprocess.CalledProcessError):revision=None
     gen=torch.Generator().manual_seed(seed)
     train_loader=DataLoader(rows['train'],batch_size=batch_size,shuffle=True,generator=gen,collate_fn=collate)
     val_loader=DataLoader(rows['validation'],batch_size=batch_size,collate_fn=collate)
@@ -95,7 +99,10 @@ def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,s
             best=val['policy_loss']+val['wdl_loss']
             save_checkpoint(checkpoint,model,{'dataset_sha256':manifest['normalized_sha256'],'metrics':val,'epoch':epoch,'seed':seed})
         Path(report).write_text(json.dumps({'preset':preset,'parameters':model.parameter_count(),'device':device,'seed':seed,
-            'dataset_sha256':manifest['normalized_sha256'],'history':history,'best_validation_loss':best},indent=2),encoding='utf-8')
+            'dataset_sha256':manifest['normalized_sha256'],'source_sha256':manifest.get('source_sha256'),
+            'config':cfg.__dict__,'training':{'epochs':epochs,'batch_size':batch_size,'lr':lr,'warmup':warmup,'policy_weight':policy_weight,'value_weight':value_weight,'soft_policy_weight':soft_policy_weight},
+            'torch_version':torch.__version__,'cuda_device':torch.cuda.get_device_name() if device=='cuda' else None,'git_revision':revision,
+            'deterministic_algorithms':True,'history':history,'best_validation_loss':best},indent=2),encoding='utf-8')
     return history
 
 def main():

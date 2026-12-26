@@ -65,11 +65,12 @@ class ChessTransformer(nn.Module):
     def parameter_count(self):return sum(p.numel() for p in self.parameters())
 
 @torch.inference_mode()
-def predict(model,board,device=None):
+def predict(model,board,device=None,clocks_known=True,history_available=None):
     """Raw 0-ply policy, no search or terminal shortcut."""
     device=device or next(model.parameters()).device;moves,actions=legal_actions(board)
     if not moves:raise ValueError('terminal position has no legal policy; handle outcome externally')
-    sq,meta=encode_state(board,history_available=bool(board.move_stack),clocks_known=True);model.eval()
+    if history_available is None:history_available=bool(board.move_stack)
+    sq,meta=encode_state(board,history_available=history_available,clocks_known=clocks_known);model.eval()
     logits,wdl=model(torch.tensor([sq],device=device),torch.tensor([meta],dtype=torch.float32,device=device),
                      torch.tensor([actions],device=device),torch.ones((1,len(moves)),dtype=torch.bool,device=device))
     return moves,logits.softmax(-1)[0].cpu(),wdl.softmax(-1)[0].cpu()

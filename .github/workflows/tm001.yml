@@ -1,0 +1,107 @@
+name: TM-001 real-data experiment
+on:
+  workflow_dispatch:
+    inputs:
+      source_url:
+        description: HTTPS URL to licensed Lichess evaluation JSONL or JSONL.zst
+        required: true
+        type: string
+      source_sha256:
+        description: Expected SHA256 of downloaded source (64 hex characters)
+        required: true
+        type: string
+      positions:
+        description: Maximum unique positions (100000 pilot target)
+        required: true
+        default: '100000'
+        type: string
+      epochs:
+        description: Training epochs
+        required: true
+        default: '10'
+        type: string
+      stockfish:
+        description: Run fixed-node Stockfish ACPL (slower)
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install CPU PyTorch and project
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+      - name: Validate experiment inputs
+        env:
+          SOURCE_URL: ${{ inputs.source_url }}
+          SOURCE_SHA: ${{ inputs.source_sha256 }}
+          POSITIONS: ${{ inputs.positions }}
+          EPOCHS: ${{ inputs.epochs }}
+        run: |
+          python - <<'PY'
+          import os,re,urllib.parse
+          u=urllib.parse.urlparse(os.environ['SOURCE_URL'])
+          assert u.scheme=='https' and u.hostname and not u.username, 'HTTPS source required'
+          assert re.fullmatch('[0-9a-fA-F]{64}',os.environ['SOURCE_SHA']), 'Invalid SHA256'
+          assert 100 <= int(os.environ['POSITIONS']) <= 1000000
+          assert 1 <= int(os.environ['EPOCHS']) <= 100
+          PY
+      - name: Download and verify source
+        env:
+          SOURCE_URL: ${{ inputs.source_url }}
+          SOURCE_SHA: ${{ inputs.source_sha256 }}
+        run: |
+          mkdir -p artifacts/tm001 data/tm001
+          case "$SOURCE_URL" in
+            *.zst) file=data/source.jsonl.zst ;;
+            *) file=data/source.jsonl ;;
+          esac
+          curl --fail --location --retry 3 --max-time 1800 "$SOURCE_URL" --output "$file"
+          printf '%s  %s\n' "$SOURCE_SHA" "$file" | sha256sum --check
+          printf '%s' "$file" > data/source-path
+      - name: Prepare and audit dataset
+        env:
+          POSITIONS: ${{ inputs.positions }}
+        run: |
+          python -m chess_mind.transformer_data --source "$(cat data/source-path)" --output data/tm001 --limit "$POSITIONS"
+          python -m chess_mind.tm001_audit --data data/tm001 --output artifacts/tm001/audit.json
+      - name: Train Tiny Transformer
+        env:
+          EPOCHS: ${{ inputs.epochs }}
+        run: |
+          python -m chess_mind.transformer_train --data data/tm001 --checkpoint artifacts/tm001/tm001.pt --report artifacts/tm001/training.json --preset tiny --epochs "$EPOCHS" --batch-size 128 --lr 0.0003 --seed 42 --device cpu
+      - name: Install Stockfish
+        if: inputs.stockfish
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y stockfish
+          command -v stockfish || test -x /usr/games/stockfish
+      - name: Held-out evaluation
+        env:
+          USE_STOCKFISH: ${{ inputs.stockfish }}
+        run: |
+          args=()
+          if [ "$USE_STOCKFISH" = "true" ]; then
+            binary=$(command -v stockfish || printf /usr/games/stockfish)
+            args+=(--stockfish "$binary" --stockfish-nodes 10000)
+          fi
+          python -m chess_mind.transformer_eval --data data/tm001 --checkpoint artifacts/tm001/tm001.pt --output artifacts/tm001/evaluation.json "${args[@]}"
+          cp data/tm001/manifest.json artifacts/tm001/dataset-manifest.json
+      - name: Upload experiment evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tm001-${{ github.run_id }}
+          path: artifacts/tm001/
+          if-no-files-found: warn
+          retention-days: 30

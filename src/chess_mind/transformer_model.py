@@ -69,7 +69,7 @@ def predict(model,board,device=None):
     """Raw 0-ply policy, no search or terminal shortcut."""
     device=device or next(model.parameters()).device;moves,actions=legal_actions(board)
     if not moves:raise ValueError('terminal position has no legal policy; handle outcome externally')
-    sq,meta=encode_state(board,history_available=bool(board.move_stack));model.eval()
+    sq,meta=encode_state(board,history_available=bool(board.move_stack),clocks_known=True);model.eval()
     logits,wdl=model(torch.tensor([sq],device=device),torch.tensor([meta],dtype=torch.float32,device=device),
                      torch.tensor([actions],device=device),torch.ones((1,len(moves)),dtype=torch.bool,device=device))
     return moves,logits.softmax(-1)[0].cpu(),wdl.softmax(-1)[0].cpu()

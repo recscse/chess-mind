@@ -40,21 +40,22 @@ def losses(model,batch,policy_weight=1.,value_weight=1.,soft_policy_weight=0.):
 
 @torch.inference_mode()
 def evaluate(model,loader,device,prior):
-    model.eval();n=0;lp=lv=top1=top3=brier=0.;confidence=[];correct=[]
+    model.eval();n=0;lp=lv=top1=top3=brier=baseline=0.;confidence=[];correct=[]
     for batch in loader:
         batch=[x.to(device) for x in batch];_,p,v,logits,values=losses(model,batch)
         t,w=batch[4:6];k=len(t);n+=k;lp+=p.item()*k;lv+=v.item()*k
         order=logits.argsort(-1,descending=True);top1+=(order[:,0]==t).sum().item()
         top3+=(order[:,:3]==t[:,None]).any(-1).sum().item()
         probs=values.softmax(-1);brier+=((probs-w)**2).sum(-1).sum().item()
-        conf,pred=probs.max(-1);confidence.extend(conf.cpu().tolist());correct.extend((pred==w.argmax(-1)).cpu().tolist())
+        prior_tensor=torch.tensor(prior,device=device).clamp_min(1e-12);baseline+=(-(w*prior_tensor.log()).sum(-1)).sum().item()
+        conf,pred=probs.max(-1);confidence.extend(conf.cpu().tolist());correct.extend(w.gather(1,pred[:,None]).squeeze(1).cpu().tolist())
     if not n:raise ValueError('empty evaluation split')
     ece=0.
     for i in range(10):
-        ids=[j for j,c in enumerate(confidence) if i/10<=c<=(i+1)/10 if i==9] if i==9 else [j for j,c in enumerate(confidence) if i/10<=c<(i+1)/10]
+        ids=[j for j,c in enumerate(confidence) if i/10<=c<(i+1)/10 or (i==9 and c==1)]
         if ids:ece+=len(ids)/n*abs(sum(confidence[j] for j in ids)/len(ids)-sum(correct[j] for j in ids)/len(ids))
     return {'policy_loss':lp/n,'wdl_loss':lv/n,'top1':top1/n,'top3':top3/n,'brier':brier/n,'ece_10':ece,
-            'prior_wdl_loss':sum(-p*math.log(max(q,1e-12)) for p,q in zip(prior,prior))}
+            'prior_wdl_loss':baseline/n}
 
 def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,seed=42,device='auto',warmup=0.1,policy_weight=1.,value_weight=1.,soft_policy_weight=0.):
     if epochs<1 or batch_size<1 or not 0<=warmup<1:raise ValueError('invalid training configuration')

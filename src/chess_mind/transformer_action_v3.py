@@ -76,6 +76,7 @@ def fit(data, initial, train_labels, val_labels, best_path, resume_path, report,
         "parent": digest(initial), "train_labels": digest(train_labels),
         "val_labels": digest(val_labels), "train_split": digest(Path(data) / "train.jsonl"),
         "val_split": digest(Path(data) / "validation.jsonl"),
+        "test_split": digest(Path(data) / "test.jsonl"),
         "epochs": epochs, "batch_size": batch_size, "lr": lr, "seed": seed,
         "device": device, "torch": str(torch.__version__), "encoding": ENCODING_VERSION,
     }
@@ -143,9 +144,8 @@ def test_set(data, labels, checkpoint, output, batch_size=64, device="cpu"):
     if ids & ({r["position_hash"] for r in rows["train"]} | {r["position_hash"] for r in rows["validation"]}):
         raise ValueError("test overlap")
     model, obj = load_action(checkpoint, device)
-    expected = obj["signature"].get("test_split")
     # The selected model must be evaluated against the same prepared split set.
-    for split, key in (("train", "train_split"), ("validation", "val_split")):
+    for split, key in (("train", "train_split"), ("validation", "val_split"), ("test", "test_split")):
         if digest(Path(data) / (split + ".jsonl")) != obj["signature"][key]:
             raise ValueError("test data does not match checkpoint training split set")
     result = metrics(model, DataLoader(selected, batch_size=batch_size, collate_fn=batch), device)

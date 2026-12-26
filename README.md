@@ -49,7 +49,7 @@ Launch `python -m chess_mind.uci` from a compatible chess GUI using the Python e
 
 The original [Notion design](https://app.notion.com/p/441f64d7cc62815fbd4ac081b5ad8d3a) is the architectural reference. Exact rules and opponent-aware search are implemented. Experimental dense and CNN value models, data generation, tactical tests, local web play and UCI are implemented. The web interface supports a checkpoint via `python -m chess_mind.web --checkpoint path/to/model.npz`. Models are research checkpoints, not promoted engines.
 
-V3 workflow 51783656110: CNN 4/4 tactical positions vs dense 2/4; test MSE .01153 vs .01007; 20 paired games, 16 completed, CNN score .625 among completed. This is a small diagnostic, not evidence of general strength. V2 and V3 do not establish superiority. The latest full CI run 51783656107 had 55 passing Python 3.10 tests and one failing UCI interruption test; Python 3.12 was cancelled. Do not describe the repository as fully green.
+V3 workflow 51783656110: CNN 4/4 tactical positions vs dense 2/4; test MSE .01153 vs .01007; 20 paired games, 16 completed, CNN score .625 among completed. This is a small diagnostic, not evidence of general strength. V2 and V3 do not establish superiority. A later verified transformer CPU workflow (51891622450) passed the complete suite on Python 3.10 and 3.12 (73 tests each). Subsequent commits require their own CI verification; this does not establish chess strength.
 
 Next acceptance gates:
 1. Fix UCI interruption and verify raw protocol and both Python versions.

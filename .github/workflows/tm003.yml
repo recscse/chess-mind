@@ -42,7 +42,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: tm001-full-${{ inputs.parent_run || '51895653367' }}
-          run-id: ${{ inputs.parent_run }}
+          run-id: ${{ inputs.parent_run || '51895653367' }}
           github-token: ${{ github.token }}
           path: artifacts/parent
       - name: Rebuild identical parent dataset and verify provenance

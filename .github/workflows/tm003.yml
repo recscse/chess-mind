@@ -1,0 +1,94 @@
+name: TM-003 resumable action experiment
+on:
+  workflow_dispatch:
+    inputs:
+      parent_run:
+        description: Successful TM-001 full workflow run ID
+        required: true
+        default: '51895653367'
+      train_labels:
+        description: Training positions to label (max 10000)
+        required: true
+        default: '10000'
+      nodes:
+        description: Stockfish nodes per position (max 5000)
+        required: true
+        default: '5000'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      OMP_NUM_THREADS: 2
+      MKL_NUM_THREADS: 2
+      TRAIN_LABELS: ${{ inputs.train_labels }}
+      NODES: ${{ inputs.nodes }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install and run regression tests
+        run: |
+          python -m pip install -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          python -m pytest tests/test_transformer_action.py tests/test_transformer_action_v3.py -q
+      - name: Download actual trained TM-001 parent
+        uses: actions/download-artifact@v4
+        with:
+          name: tm001-full-${{ inputs.parent_run }}
+          run-id: ${{ inputs.parent_run }}
+          github-token: ${{ github.token }}
+          path: artifacts/parent
+      - name: Rebuild identical parent dataset and verify provenance
+        run: |
+          python - <<'PY'
+          import os
+          for name, low, high in [('TRAIN_LABELS',1,10000),('NODES',1,5000)]:
+              v=int(os.environ[name])
+              if not low<=v<=high:raise ValueError(f'{name} outside bounds')
+          PY
+          mkdir -p data/prepared artifacts/tm003
+          python - <<'PY'
+          import urllib.request,io,zstandard
+          u='https://database.lichess.org/lichess_db_eval.jsonl.zst'
+          with urllib.request.urlopen(u,timeout=120) as r, zstandard.ZstdDecompressor().stream_reader(r) as s, io.TextIOWrapper(s,encoding='utf-8') as f, open('data/source.jsonl','w') as out:
+              for i,line in enumerate(f):
+                  if i>=250000:break
+                  out.write(line)
+          PY
+          python -m chess_mind.transformer_data --source data/source.jsonl --output data/prepared --limit 100000
+          python -m chess_mind.tm001_audit --data data/prepared --output artifacts/tm003/audit.json
+          python - <<'PY'
+          import json,torch
+          from pathlib import Path
+          p=Path('artifacts/parent/tm001.pt')
+          ck=torch.load(p,map_location='cpu',weights_only=True)
+          manifest=json.loads(Path('data/prepared/manifest.json').read_text())
+          if ck['metadata']['dataset_sha256']!=manifest['normalized_sha256']:
+              raise RuntimeError('Parent dataset mismatch: refusing potentially leaked comparison')
+          PY
+      - name: Generate disjoint Stockfish labels
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y stockfish
+          for split in train validation test; do
+            case "$split" in train) limit="$TRAIN_LABELS";; *) limit=2000;; esac
+            python -m chess_mind.transformer_action_labels --source "data/prepared/$split.jsonl" --output "data/$split-labels.jsonl" --engine /usr/games/stockfish --nodes "$NODES" --candidates 8 --limit "$limit" --report "artifacts/tm003/$split-labels.json"
+          done
+      - name: Train action head with durable epoch checkpoints
+        run: |
+          python -m chess_mind.transformer_action_v3 fit --data data/prepared --initial artifacts/parent/tm001.pt --train-labels data/train-labels.jsonl --val-labels data/validation-labels.jsonl --best-path artifacts/tm003/best.pt --resume-path artifacts/tm003/resume.pt --report artifacts/tm003/training.json --epochs 10 --batch-size 64 --seed 42 --device cpu
+      - name: Evaluate untouched test labels
+        run: |
+          python -m chess_mind.transformer_action_v3 test --data data/prepared --labels data/test-labels.jsonl --checkpoint artifacts/tm003/best.pt --output artifacts/tm003/test.json
+      - name: Upload checkpoints and evidence even after failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tm003-${{ github.run_id }}
+          path: artifacts/tm003/
+          if-no-files-found: warn
+          retention-days: 30

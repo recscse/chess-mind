@@ -75,6 +75,16 @@ jobs:
         run: python -m chess_mind.transformer_arena --checkpoint artifacts/tm001-full/tm001.pt --openings data/arena-openings.txt --output artifacts/tm001-full/arena-material.json --material-depth 1 --max-plies 160 --seed 42
       - name: Paired Transformer search arena against material depth 1
         run: python -m chess_mind.transformer_arena --checkpoint artifacts/tm001-full/tm001.pt --openings data/arena-openings.txt --output artifacts/tm001-full/arena-search-material.json --material-depth 1 --transformer-depth 2 --max-plies 160 --seed 42
+      - name: Install Stockfish baseline
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y stockfish
+          command -v stockfish || test -x /usr/games/stockfish
+      - name: Paired arena against fixed-node Stockfish
+        run: |
+          head -n 4 data/arena-openings.txt > data/stockfish-openings.txt
+          STOCKFISH=$(command -v stockfish || echo /usr/games/stockfish)
+          python -m chess_mind.transformer_arena --checkpoint artifacts/tm001-full/tm001.pt --openings data/stockfish-openings.txt --output artifacts/tm001-full/arena-stockfish.json --stockfish "$STOCKFISH" --stockfish-nodes 1000 --max-plies 160 --seed 42
       - name: Upload experiment evidence and checkpoint
         if: always()
         uses: actions/upload-artifact@v4

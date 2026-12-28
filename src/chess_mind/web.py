@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import urlsplit
 import chess
+import chess.svg
 from chess_mind.search import search
 
 ENGINE_EVALUATOR = None
@@ -24,16 +25,41 @@ def position(moves):
         board.push(move)
     return board
 
-def state(board, result=None):
+def replay(board):
+    """SAN, FEN and check flag for every ply, so the page can review the game."""
+    b = board.root()
+    san, fens, checks = [], [b.fen()], [b.is_check()]
+    for move in board.move_stack:
+        san.append(b.san(move))
+        b.push(move)
+        fens.append(b.fen())
+        checks.append(b.is_check())
+    return dict(san=san, fens=fens, checks=checks)
+
+def insight(board):
+    """Transformer odds and favourite moves; None for engines without them."""
+    if ENGINE_POLICY is None or not any(board.legal_moves):
+        return None
+    return ENGINE_POLICY.insight(board)
+
+def state(board, result=None, considered=None):
     outcome = board.outcome(claim_draw=False)
+    if outcome is None and board.is_repetition(3):
+        outcome = chess.Outcome(chess.Termination.THREEFOLD_REPETITION, None)
+    elif outcome is None and board.is_fifty_moves():
+        outcome = chess.Outcome(chess.Termination.FIFTY_MOVES, None)
+    game = replay(board)
     return dict(fen=board.fen(), turn="white" if board.turn else "black",
         legal=[m.uci() for m in board.legal_moves],
         history=[m.uci() for m in board.move_stack], evaluator=ENGINE_NAME,
+        insight=insight(board), **game,
         status=str(outcome.termination.name) if outcome else "playing",
         winner=("white" if outcome.winner else "black") if outcome and outcome.winner is not None else None,
         engine=None if result is None else dict(move=result.move.uci() if result.move else None,
             score=result.score, nodes=result.nodes, seconds=result.seconds,
             pv=[m.uci() for m in result.pv], evaluator=ENGINE_NAME,
+            san=game['san'][-1] if result.move else None,
+            candidates=considered['moves'] if considered else None,
             wdl=list(result.wdl) if hasattr(result, 'wdl') else None))
 
 def dispatch(data):
@@ -48,20 +74,27 @@ def dispatch(data):
         depth = data.get("depth", 2)
         if type(depth) is not int or not 1 <= depth <= 3:
             raise ValueError("depth must be 1 to 3")
+        considered = insight(board)
         result = ENGINE_POLICY.choose(board, depth) if ENGINE_POLICY is not None else search(board, depth, evaluator=ENGINE_EVALUATOR)
         if result.move is not None:
             board.push(result.move)
-        return state(board, result)
+        return state(board, result, considered)
     elif action != "state":
         raise ValueError("unknown action")
     return state(board)
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if urlsplit(self.path).path != "/":
+        path = urlsplit(self.path).path
+        symbol = path[len("/piece/"):-len(".svg")] if path.startswith("/piece/") and path.endswith(".svg") else None
+        if symbol is not None and len(symbol) == 1 and symbol in "PNBRQKpnbrqk":
+            body, kind = chess.svg.piece(chess.Piece.from_symbol(symbol)).encode(), "image/svg+xml"
+        elif path == "/":
+            body, kind = files("chess_mind").joinpath("web.html").read_bytes(), "text/html; charset=utf-8"
+        else:
             self.send_error(404); return
-        body = files("chess_mind").joinpath("web.html").read_bytes()
-        self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_response(200); self.send_header("Content-Type", kind)
+        if symbol: self.send_header("Cache-Control", "max-age=86400")
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_POST(self):
         if self.path != "/api":
@@ -86,7 +119,7 @@ def configure_engine(checkpoint=None, transformer_mode='raw'):
     if str(checkpoint).endswith('.pt'):
         from chess_mind.transformer_agent import TransformerPolicy
         ENGINE_POLICY = TransformerPolicy(checkpoint, mode=transformer_mode)
-        ENGINE_EVALUATOR, ENGINE_NAME = None, 'transformer raw policy (0-ply)' if transformer_mode == 'raw' else 'transformer WDL-value search (proxy score)'
+        ENGINE_EVALUATOR, ENGINE_NAME = None, 'Transformer, instinct only (0-ply)' if transformer_mode == 'raw' else 'Transformer with look-ahead'
         return
     ENGINE_POLICY = None
     from chess_mind.value import load_checkpoint

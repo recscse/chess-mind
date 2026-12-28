@@ -39,7 +39,7 @@ MIT. Dependencies have separate licenses.
 
 ## Interactive live board
 
-Run `python -m chess_mind.web`, then open http://127.0.0.1:8765. Play as either color against the classical engine, flip the board, toggle 2D/perspective, and inspect live search statistics, legal moves and history. Local only; no hosted multiplayer. A neural checkpoint can be selected at startup. Depth 1–3 is intentionally bounded.
+Run `python -m chess_mind.web`, then open http://127.0.0.1:8765. Play as either color against the classical engine, drag or click pieces, undo, ask for a hint, step back through the game and copy its PGN. Transformer checkpoints also show win/draw/loss odds and the moves the model considered. Local only; no hosted multiplayer. A neural checkpoint can be selected at startup. Depth 1–3 is intentionally bounded.
 
 ## UCI adapter (experimental)
 

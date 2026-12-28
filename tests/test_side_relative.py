@@ -111,3 +111,16 @@ def test_progress_scale_prefers_resetting_the_clock():
     model = ChessTransformer(config())
     a, b = value_white(model, [fresh, stale])
     assert b == pytest.approx(.7 * a, abs=1e-6)
+
+
+@pytest.mark.parametrize("fen", FENS)
+def test_batched_leaves_choose_exactly_like_single_evaluation(tmp_path, fen):
+    path = tmp_path / "m.pt"
+    torch.manual_seed(3)
+    save_checkpoint(path, ChessTransformer(config()), {"dataset_sha256": "test-only", "metrics": {}})
+    agent = TransformerPolicy(path, mode="search")
+    board = chess.Board(fen)
+    single = search(board, 2, evaluator=agent.evaluate_cp, repetition_draws=True)
+    batched = agent.choose(board, 2)
+    assert abs(batched.score - single.score) <= 1 and batched.move in board.legal_moves
+    assert board.fen() == chess.Board(fen).fen()

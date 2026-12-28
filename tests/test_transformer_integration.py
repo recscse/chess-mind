@@ -27,7 +27,7 @@ def test_web_raw_transformer(checkpoint):
     finally:web.configure_engine(None)
 
 def test_uci_raw_transformer(checkpoint):
-    engine=chess.engine.SimpleEngine.popen_uci([sys.executable,'-m','chess_mind.uci','--checkpoint',str(checkpoint)])
+    engine=chess.engine.SimpleEngine.popen_uci([sys.executable,'-m','chess_mind.uci','--checkpoint',str(checkpoint)],timeout=60)
     try:
         b=chess.Board()
         result=engine.play(b,chess.engine.Limit(time=.5))

@@ -51,6 +51,14 @@ def test_checkpoint_game_both_colors(tmp_path, monkeypatch, architecture):
     web.configure_engine()
     assert web.dispatch({"action": "state"})["evaluator"] == "classical"
 
+def test_state_supports_review_and_ends_on_threefold():
+    moves = ["g1f3", "g8f6", "f3g1", "f6g8"] * 2
+    s = dispatch({"action": "state", "moves": moves})
+    assert s["san"][:2] == ["Nf3", "Nf6"] and len(s["fens"]) == len(s["checks"]) == 9
+    assert s["fens"][-1] == s["fen"] and s["status"] == "THREEFOLD_REPETITION" and s["winner"] is None
+    assert dispatch({"action": "state", "moves": moves[:4]})["status"] == "playing"
+    assert dispatch({"action": "state", "moves": ["e2e4", "f7f6", "d1h5"]})["checks"][-1]
+
 def test_bad_checkpoint_rejected(tmp_path):
     from chess_mind import web
     path = tmp_path / "bad.npz"
@@ -85,6 +93,8 @@ def test_http_play_with_cnn(tmp_path, monkeypatch):
         with urlopen(base, timeout=10) as response:
             page = response.read().decode()
             assert 'id="board"' in page and 'game.evaluator' in page
+        with urlopen(base + "/piece/N.svg", timeout=10) as response:
+            assert response.headers["Content-Type"] == "image/svg+xml" and b"<svg" in response.read()
         s = post({"action": "engine", "depth": 1})
         assert s["evaluator"] == "cnn neural"
         assert len(s["history"]) == 1

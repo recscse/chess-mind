@@ -1,0 +1,64 @@
+name: TM-008 opponent-aware benchmark
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/chess_mind/transformer_benchmark.py'
+      - 'tests/test_transformer_benchmark.py'
+      - '.github/workflows/tm008-benchmark.yml'
+  workflow_dispatch:
+    inputs:
+      temperature:
+        description: Soft-worst temperature
+        default: '0.25'
+      batch_size:
+        description: CPU leaf batch size
+        default: '64'
+jobs:
+  paired-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
+    env:
+      OMP_NUM_THREADS: 2
+      MKL_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install and test
+        run: |
+          set -euo pipefail
+          python -m pip install -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          python -m pytest tests/test_transformer_benchmark.py tests/test_transformer_future.py -q
+      - name: Download pinned inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/parent artifacts/q artifacts/labels artifacts/results
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17893202489/zip" > artifacts/parent/archive.zip
+          unzip -p artifacts/parent/archive.zip tm001.pt > artifacts/parent/tm001.pt
+          echo '121506afecb10b208cf06de87152130b17e33a2ba20cb448e824b1166f19808b  artifacts/parent/tm001.pt' | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18027330793/zip" > artifacts/q/archive.zip
+          unzip -p artifacts/q/archive.zip best.pt > artifacts/q/best.pt
+          echo 'c0a5a257bfb0df5b3e7c23306872896fc1d0245f059fa0085ce29771f4050494  artifacts/q/best.pt' | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18026135817/zip" > artifacts/labels/archive.zip
+          unzip -p artifacts/labels/archive.zip test.jsonl > artifacts/labels/test.jsonl
+          echo '4bbfc4f351ce86b1d9c71d0e0917b5e84df3a9ff3a7dfe2f0d5c4d9f7a1589c8  artifacts/labels/test.jsonl' | sha256sum -c -
+      - name: Run paired exhaustive benchmark
+        env:
+          TEMPERATURE: ${{ inputs.temperature || '0.25' }}
+          BATCH_SIZE: ${{ inputs.batch_size || '64' }}
+        run: |
+          set -euo pipefail
+          python -m chess_mind.transformer_benchmark --labels-path artifacts/labels/test.jsonl --parent-path artifacts/parent/tm001.pt --q-path artifacts/q/best.pt --output artifacts/results/tm008.json --temperature "$TEMPERATURE" --batch-size "$BATCH_SIZE" --device cpu
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tm008-benchmark-${{ github.run_id }}
+          path: artifacts/results/
+          if-no-files-found: warn

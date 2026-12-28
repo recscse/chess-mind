@@ -1,0 +1,137 @@
+name: TM-012 movement-aware network
+on:
+  push:
+    paths:
+      - .github/workflows/tm012-move-aware.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  SOURCE_RUN: 52344826808
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [rules, rules_more]
+    env:
+      OMP_NUM_THREADS: 4
+      MKL_NUM_THREADS: 4
+      ARM: ${{ matrix.arm }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies and Stockfish
+        run: |
+          python -m pip install -q -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq stockfish
+          echo "STOCKFISH=$(command -v stockfish || echo /usr/games/stockfish)" >> "$GITHUB_ENV"
+      - name: Get the TM-011 training sets, waiting for them if needed
+        run: |
+          fetch() {
+            for i in $(seq 1 90); do
+              gh run download $SOURCE_RUN -R "$GITHUB_REPOSITORY" -n "$1" -D "$2" && return 0
+              sleep 60
+            done
+            return 1
+          }
+          fetch tm011-sets .
+          tar --zstd -xf sets.tar.zst && rm sets.tar.zst && mkdir -p out data
+          python - <<'PY'
+          import hashlib,itertools,json,shutil
+          from pathlib import Path
+          source,base=Path('sets/control'),Path('sets/base');base.mkdir()
+          m=json.loads((source/'manifest.json').read_text());n=m['counts']['train']-m['extra_rows']
+          with open(source/'train.jsonl') as f:rows=list(itertools.islice(f,n))
+          if any('"value_only"' in r for r in rows):raise SystemExit('base rows are mixed with extra rows')
+          (base/'train.jsonl').write_text(''.join(rows))
+          for s in ('validation','test'):shutil.copyfile(source/(s+'.jsonl'),base/(s+'.jsonl'))
+          m['counts']['train']=n;m['normalized_sha256']=m['base_sha256'];m['extra_rows']=0
+          (base/'manifest.json').write_text(json.dumps(m,indent=2));print(m)
+          PY
+          mv sets/base sets/rules && mv sets/more sets/rules_more
+      - name: Train
+        run: python -m chess_mind.transformer_train --data sets/$ARM --checkpoint out/$ARM.pt --report out/training.json --preset tiny --epochs 10 --batch-size 128 --lr 0.0003 --seed 42 --device cpu --side-relative --move-aware
+      - name: Save the checkpoint before evaluation
+        uses: actions/upload-artifact@v4
+        with:
+          name: tm012-model-${{ matrix.arm }}
+          path: out/
+          retention-days: 90
+      - name: Evaluate moves, outcomes and puzzles
+        run: |
+          python -m chess_mind.transformer_eval --data sets/$ARM --checkpoint out/$ARM.pt --output out/evaluation.json
+          python -m chess_mind.transformer_value_check model --data sets/control --engine "$STOCKFISH" --checkpoint out/$ARM.pt --output out/value-check.json
+          python -m chess_mind.transformer_puzzles --checkpoint out/$ARM.pt --csv sets/shared/puzzles.csv --output out/puzzles.json
+      - name: Measure whether the network sees attacks
+        run: python -m chess_mind.transformer_attack_probe --data sets/control --checkpoint out/$ARM.pt --output out/attack-probe.json
+      - name: Play network-only games
+        run: |
+          python - <<'PY'
+          import chess
+          lines=['e2e4 e7e5 g1f3 b8c6 f1b5','e2e4 c7c5 g1f3 d7d6 d2d4 c5d4','e2e4 e7e6 d2d4 d7d5','e2e4 c7c6 d2d4 d7d5','d2d4 d7d5 c2c4 e7e6','d2d4 g8f6 c2c4 g7g6','c2c4 e7e5 b1c3 g8f6','g1f3 d7d5 c2c4']
+          with open('data/arena-openings.txt','w') as f:
+            for line in lines:
+              b=chess.Board()
+              for u in line.split():b.push_uci(u)
+              f.write(b.fen()+'\n')
+          PY
+          python -m chess_mind.transformer_arena --checkpoint out/$ARM.pt --openings data/arena-openings.txt --output out/arena-policy-material.json --material-depth 1 --max-plies 160 --seed 42
+          python -m chess_mind.transformer_arena --checkpoint out/$ARM.pt --openings data/arena-openings.txt --output out/arena-search-material.json --material-depth 1 --transformer-depth 2 --max-plies 160 --seed 42
+          python -m chess_mind.transformer_arena --checkpoint out/$ARM.pt --openings data/arena-openings.txt --output out/arena-policy-stockfish.json --stockfish "$STOCKFISH" --stockfish-nodes 1000 --max-plies 160 --seed 42
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tm012-results-${{ matrix.arm }}
+          path: out/
+          retention-days: 90
+  compare:
+    needs: train
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies and Stockfish
+        run: |
+          python -m pip install -q -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq stockfish
+          echo "STOCKFISH=$(command -v stockfish || echo /usr/games/stockfish)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tm012-model-*
+          path: models
+          merge-multiple: true
+      - name: Get the parent, the matching plain model and the test roots
+        run: |
+          fetch() {
+            for i in $(seq 1 90); do
+              gh run download $SOURCE_RUN -R "$GITHUB_REPOSITORY" -n "$1" -D "$2" && return 0
+              sleep 60
+            done
+            return 1
+          }
+          fetch tm011-data evidence
+          fetch tm011-model-more plain
+          gh run download 52330523706 -R "$GITHUB_REPOSITORY" -n tm001-full-52330523706 -D parent
+      - name: Compare on identical test roots
+        run: |
+          python -m chess_mind.transformer_leaves compare --roots evidence/roots.jsonl --checkpoints parent=parent/tm001.pt more=plain/more.pt rules=models/rules.pt rules_more=models/rules_more.pt --references parent more --output comparison.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tm012-comparison
+          path: comparison.json
+          retention-days: 90

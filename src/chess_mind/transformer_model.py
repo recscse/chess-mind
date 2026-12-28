@@ -1,6 +1,7 @@
 """Chess Mind policy/value Transformer. PyTorch is an optional dependency."""
 from dataclasses import asdict,dataclass
 from pathlib import Path
+import chess
 import torch
 from torch import nn
 import torch.nn.functional as F
@@ -16,9 +17,62 @@ class Config:
     ffn_dim:int=256
     dropout:float=0.1
     side_relative:bool=False
+    move_aware:bool=False
     @classmethod
     def preset(cls,name):
         return {'tiny':cls(),'small':cls(192,6,6,768),'base':cls(384,8,8,1536)}[name]
+
+def movement_tables():
+    """Empty-board rules from python-chess, indexed by piece code 0..12.
+
+    attacks[p,i,j]: piece p on i attacks j. pushes[p,i,j]: pawn p on i may advance
+    to j. between[s,i,j]: square s lies strictly between i and j.
+    """
+    attacks=torch.zeros(13,64,64,dtype=torch.bool);pushes=torch.zeros(13,64,64,dtype=torch.bool)
+    between=torch.zeros(64,64,64)
+    for code in range(1,13):
+        piece=chess.Piece((code-1)%6+1,code<7)
+        for i in chess.SQUARES:
+            b=chess.BaseBoard.empty();b.set_piece_at(i,piece)
+            for j in b.attacks(i):attacks[code,i,j]=True
+            if piece.piece_type==chess.PAWN:
+                step=8 if piece.color else -8;home=1 if piece.color else 6
+                for j in (i+step,i+2*step) if chess.square_rank(i)==home else (i+step,):
+                    if 0<=j<64:pushes[code,i,j]=True
+    for i in chess.SQUARES:
+        for j in chess.SQUARES:
+            for s in chess.SquareSet.between(i,j):between[s,i,j]=1.
+    return attacks,pushes,between.view(64,4096)
+
+class Movement(nn.Module):
+    """Current piece movement as three [B,64,64] relations between squares.
+
+    Rules only: attacks, attacks blocked by a piece, and pawn advances, each seen
+    from the moving piece; attacks and blocked attacks also from the target.
+    """
+    def __init__(self):
+        super().__init__();attacks,pushes,between=movement_tables()
+        self.register_buffer('attacks',attacks,persistent=False);self.register_buffer('pushes',pushes,persistent=False)
+        self.register_buffer('between',between,persistent=False)
+    def forward(self,squares):
+        origin=torch.arange(64,device=squares.device);occupied=squares>0;blocked=(occupied.to(self.between.dtype)@self.between).view(-1,64,64)>.5
+        reach=self.attacks[squares,origin];hit=reach&~blocked;ray=reach&blocked
+        push=self.pushes[squares,origin]&~blocked&~occupied[:,None,:]
+        return hit,ray,push
+
+class MoveBias(nn.Module):
+    """Learned attention preference per head for each piece's movement and for square offsets."""
+    def __init__(self,heads):
+        super().__init__();self.out=nn.Parameter(torch.zeros(3,13,heads));self.into=nn.Parameter(torch.zeros(2,13,heads))
+        self.offset=nn.Parameter(torch.zeros(225,heads))
+        s=torch.arange(64);d=(s[None]//8-s[:,None]//8+7)*15+s[None]%8-s[:,None]%8+7
+        self.register_buffer('delta',d,persistent=False)
+    def forward(self,squares,relations):
+        bias=self.offset[self.delta].permute(2,0,1)[None]
+        for k,r in enumerate(relations):
+            bias=bias+self.out[k][squares].permute(0,2,1)[:,:,:,None]*r[:,None]
+            if k<2:bias=bias+self.into[k][squares].permute(0,2,1)[:,:,None,:]*r.transpose(1,2)[:,None]
+        return F.pad(bias,(1,0,1,0))  # the summary token has no square
 
 class Block(nn.Module):
     """Pre-LN attention and GELU feed-forward residual block."""
@@ -28,10 +82,12 @@ class Block(nn.Module):
         self.qkv=nn.Linear(d,3*d);self.proj=nn.Linear(d,d)
         self.ff=nn.Sequential(nn.Linear(d,cfg.ffn_dim),nn.GELU(),nn.Dropout(cfg.dropout),nn.Linear(cfg.ffn_dim,d))
         self.drop=nn.Dropout(cfg.dropout);self.heads=cfg.n_heads
-    def forward(self,x):
+        self.moves=MoveBias(cfg.n_heads) if cfg.move_aware else None
+    def forward(self,x,squares=None,relations=None):
         b,n,d=x.shape;y=self.norm1(x)
         q,k,v=self.qkv(y).reshape(b,n,3,self.heads,d//self.heads).permute(2,0,3,1,4).unbind(0)
-        a=F.scaled_dot_product_attention(q,k,v,dropout_p=self.drop.p if self.training else 0.)
+        bias=None if self.moves is None else self.moves(squares,relations).to(q.dtype)
+        a=F.scaled_dot_product_attention(q,k,v,attn_mask=bias,dropout_p=self.drop.p if self.training else 0.)
         a=a.transpose(1,2).contiguous().view(b,n,d)
         x=x+self.drop(self.proj(a));return x+self.drop(self.ff(self.norm2(x)))
 
@@ -40,6 +96,7 @@ class ChessTransformer(nn.Module):
     WDL order: White win, draw, White loss. Full repetition is not encoded.
     side_relative shows the network every board from the mover's side, so both
     colours share weights. Inputs, token order and WDL outputs stay absolute.
+    move_aware lets attention follow how the pieces on this board can move.
     """
     def __init__(self,config=Config()):
         super().__init__();self.config=config;d=config.d_model
@@ -49,6 +106,7 @@ class ChessTransformer(nn.Module):
         self.blocks=nn.ModuleList([Block(config) for _ in range(config.n_layers)]);self.norm=nn.LayerNorm(d)
         self.promotion=nn.Embedding(5,d//4);self.policy=nn.Sequential(nn.Linear(3*d+d//4,d),nn.GELU(),nn.Linear(d,1))
         self.value=nn.Sequential(nn.Linear(d,d),nn.GELU(),nn.Linear(d,3))
+        self.movement=Movement() if config.move_aware else None
         self.register_buffer('ranks',torch.arange(64)//8,persistent=False);self.register_buffer('files',torch.arange(64)%8,persistent=False)
         self.register_buffer('mirror',torch.arange(64)^56,persistent=False)
     def to_mover(self,squares,metadata):
@@ -70,7 +128,8 @@ class ChessTransformer(nn.Module):
         if self.config.side_relative:squares,metadata=self.to_mover(squares,metadata)
         x=self.piece(squares)+self.rank(self.ranks)+self.file(self.files)
         x=torch.cat((self.cls.expand(x.shape[0],-1,-1)+self.meta(metadata).unsqueeze(1),x),dim=1)
-        for block in self.blocks:x=block(x)
+        relations=None if self.movement is None else self.movement(squares)
+        for block in self.blocks:x=block(x,squares,relations)
         x=self.norm(x)
         if self.config.side_relative:
             # Return tokens in absolute square order so action gathering is unchanged.

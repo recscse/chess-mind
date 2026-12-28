@@ -249,7 +249,7 @@ def compare(roots, checkpoints, output, references=(), cap=1000, workers=4):
     result = {"roots": len(rows), "roots_sha256": file_hash(roots), "cap_cp": cap,
               "checkpoints": {n: file_hash(p) for n, p in paths.items()},
               "queen_odds_sanity": {n: queen_odds_sanity(load_checkpoint(p)[0]) for n, p in paths.items()},
-              "methods": {}}
+              "methods": {}, "regrets": columns}
     for key, values in columns.items():
         entry = {"mean_regret_cp": statistics.mean(values), "median_regret_cp": statistics.median(values),
                  "errors_300cp": sum(v >= 300 for v in values), "minus_piece_count": paired(values, columns[CONTROL])}

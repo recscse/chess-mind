@@ -64,7 +64,7 @@ def evaluate(model,loader,device,prior):
     return {'policy_loss':lp/n,'wdl_loss':lv/n,'top1':top1/n,'top3':top3/n,'brier':brier/n,'ece_10':ece,
             'prior_wdl_loss':baseline/n}
 
-def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,seed=42,device='auto',warmup=0.1,policy_weight=1.,value_weight=1.,soft_policy_weight=0.,side_relative=False):
+def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,seed=42,device='auto',warmup=0.1,policy_weight=1.,value_weight=1.,soft_policy_weight=0.,side_relative=False,move_aware=False):
     if epochs<1 or batch_size<1 or not 0<=warmup<1:raise ValueError('invalid training configuration')
     random.seed(seed);torch.manual_seed(seed)
     if torch.cuda.is_available():torch.cuda.manual_seed_all(seed)
@@ -73,7 +73,7 @@ def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,s
     device='cuda' if device=='auto' and torch.cuda.is_available() else 'cpu' if device=='auto' else device
     if device=='cuda' and not torch.cuda.is_available():raise RuntimeError('CUDA requested but unavailable')
     rows=load_rows(data);manifest=json.loads((Path(data)/'manifest.json').read_text())
-    cfg=replace(Config.preset(preset),side_relative=side_relative);model=ChessTransformer(cfg).to(device)
+    cfg=replace(Config.preset(preset),side_relative=side_relative,move_aware=move_aware);model=ChessTransformer(cfg).to(device)
     try:revision=subprocess.check_output(['git','rev-parse','HEAD'],text=True,stderr=subprocess.DEVNULL).strip()
     except (OSError,subprocess.CalledProcessError):revision=None
     gen=torch.Generator().manual_seed(seed)
@@ -120,6 +120,7 @@ def main():
     p.add_argument('--device',choices=('auto','cpu','cuda'),default='auto');p.add_argument('--warmup',type=float,default=.1)
     p.add_argument('--policy-weight',type=float,default=1.);p.add_argument('--value-weight',type=float,default=1.);p.add_argument('--soft-policy-weight',type=float,default=0.)
     p.add_argument('--side-relative',action='store_true',help='show boards from the side to move')
+    p.add_argument('--move-aware',action='store_true',help='let attention follow how pieces can move')
     print(json.dumps(train(**vars(p.parse_args()))[-1],indent=2))
 
 if __name__=='__main__':main()

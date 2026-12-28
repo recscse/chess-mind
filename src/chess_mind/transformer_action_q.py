@@ -67,7 +67,7 @@ def metrics(model,rows,device="cpu",batch_size=32,cap=1000.):
         chosen = s.gather(1,order[:,:1]).squeeze(1)
         top = s.gather(1,order[:,:3])
         n += len(sq); top1 += (chosen==best).sum().item()
-        top3 += (top==best[:,None]).any(-1).sum().item()
+        top3 += ((top==best[:,None]) & m.gather(1,order[:,:3])).any(-1).sum().item()
         regret += (best-chosen).sum().item()
     if not n: raise ValueError("empty evaluation")
     return {"positions":n,"top1":top1/n,"top3":top3/n,"mean_raw_regret_cp":regret/n,

@@ -1,0 +1,70 @@
+name: TM-004 action evaluation
+on:
+  push:
+    branches: [feature/tm004-action-evaluation]
+  workflow_dispatch:
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
+    env:
+      OMP_NUM_THREADS: 2
+      MKL_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install and test
+        run: |
+          python -m pip install -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          python -m pytest tests/test_transformer_action_v4.py -q
+      - name: Download verified model artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/parent artifacts/action
+          for spec in '51895653367 tm001-full-51895653367 parent tm001.pt' '51949849422 tm003-51949849422 action best.pt'; do
+            read -r run name dest file <<< "$spec"
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq ".artifacts[] | select(.name == \"$name\" and .expired == false) | .id")
+            test -n "$id"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "artifacts/$dest/archive.zip"
+            unzip -p "artifacts/$dest/archive.zip" "$file" > "artifacts/$dest/$file"
+            test -s "artifacts/$dest/$file"
+          done
+      - name: Prepare identical dataset and verify both checkpoints
+        run: |
+          mkdir -p data/prepared artifacts/tm004
+          python - <<'PY'
+          import urllib.request,io,zstandard
+          u='https://database.lichess.org/lichess_db_eval.jsonl.zst'
+          with urllib.request.urlopen(u,timeout=120) as r, zstandard.ZstdDecompressor().stream_reader(r) as s, io.TextIOWrapper(s,encoding='utf-8') as f, open('data/source.jsonl','w') as out:
+              for i,line in enumerate(f):
+                  if i>=250000:break
+                  out.write(line)
+          PY
+          python -m chess_mind.transformer_data --source data/source.jsonl --output data/prepared --limit 100000
+          python - <<'PY'
+          import json,torch
+          from pathlib import Path
+          m=json.loads(Path('data/prepared/manifest.json').read_text())
+          a=torch.load('artifacts/parent/tm001.pt',map_location='cpu',weights_only=True)
+          b=torch.load('artifacts/action/best.pt',map_location='cpu',weights_only=True)
+          assert a['metadata']['dataset_sha256']==m['normalized_sha256']
+          assert b['signature']['parent']=='121506afecb10b208cf06de87152130b17e33a2ba20cb448e824b1166f19808b'
+          PY
+      - name: Compare all legal moves against Stockfish
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y stockfish
+          python -m chess_mind.transformer_action_v4 --data data/prepared/test.jsonl --parent artifacts/parent/tm001.pt --action artifacts/action/best.pt --engine /usr/games/stockfish --nodes 1000 --limit 50 --output artifacts/tm004/comparison.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tm004-${{ github.run_id }}
+          path: artifacts/tm004/
+          if-no-files-found: warn

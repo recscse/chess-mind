@@ -1,0 +1,65 @@
+name: TM-009 opponent reply head
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/chess_mind/transformer_reply.py'
+      - 'tests/test_transformer_reply.py'
+      - '.github/workflows/tm009-reply.yml'
+  workflow_dispatch:
+    inputs:
+      nodes:
+        description: Stockfish nodes per reply
+        default: '1000'
+jobs:
+  train-reply-head:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
+    env:
+      OMP_NUM_THREADS: 2
+      MKL_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install and test
+        run: |
+          set -euo pipefail
+          python -m pip install -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          python -m pytest tests/test_transformer_reply.py -q
+          sudo apt-get update -qq
+          sudo apt-get install -y stockfish
+      - name: Download pinned parent and root labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p data/parent data/roots data/replies data/results
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17893202489/zip" > data/parent/archive.zip
+          unzip -p data/parent/archive.zip tm001.pt > data/parent/tm001.pt
+          echo '121506afecb10b208cf06de87152130b17e33a2ba20cb448e824b1166f19808b  data/parent/tm001.pt' | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18026135817/zip" > data/roots/archive.zip
+          unzip -p data/roots/archive.zip train.jsonl > data/roots/train.jsonl
+          unzip -p data/roots/archive.zip validation.jsonl > data/roots/validation.jsonl
+      - name: Generate all legal opponent reply labels
+        env:
+          NODES: ${{ inputs.nodes || '1000' }}
+        run: |
+          set -euo pipefail
+          python -m chess_mind.transformer_reply generate --train-roots data/roots/train.jsonl --val-roots data/roots/validation.jsonl --out data/replies --engine /usr/games/stockfish --nodes "$NODES" --train-limit 30 --val-limit 10 | tee data/results/generation.json
+      - name: Train and evaluate dedicated reply head
+        run: |
+          set -euo pipefail
+          python -m chess_mind.transformer_reply train --train-path data/replies/train.jsonl --val-path data/replies/validation.jsonl --parent-path data/parent/tm001.pt --output data/results/best-reply.pt --report data/results/report.json --epochs 10 --batch-size 32 --device cpu
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tm009-reply-${{ github.run_id }}
+          path: |
+            data/results/
+            data/replies/
+          if-no-files-found: warn

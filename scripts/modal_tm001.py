@@ -1,7 +1,7 @@
 """TM-001 GPU experiment on Modal. Run with: modal run scripts/modal_tm001.py"""
 import modal
 
-REVISION = "a2fdf705069869400af1cb2216c757a689500a0f"
+REVISION = "5d800cc57fefacee7bc080328c40c41b3a86d9fa"
 SOURCE = "https://database.lichess.org/lichess_db_eval.jsonl.zst"
 app = modal.App("chess-mind-tm001")
 volume = modal.Volume.from_name("chess-mind-tm001", create_if_missing=True)

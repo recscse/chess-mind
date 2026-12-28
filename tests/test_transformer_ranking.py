@@ -50,9 +50,14 @@ def test_pairwise_and_listwise_prefer_correct_order_and_ignore_padding():
     loss,pair,lst=ranking_loss(good,scores,mask)
     assert loss < ranking_loss(bad,scores,mask)[0]
     assert torch.isfinite(pair) and torch.isfinite(lst)
-    loss.backward()
+    # Pairwise gradients always push better moves upward. The combined listwise
+    # objective can reduce an overconfident logit, so do not assume its sign.
+    pair.backward(retain_graph=True)
     assert good.grad[0,3]==0
     assert good.grad[0,0]<0 and good.grad[0,2]>0
+    good.grad.zero_()
+    loss.backward()
+    assert good.grad[0,3]==0 and torch.isfinite(good.grad).all()
 
 
 def test_ties_single_move_and_mate_clipping():

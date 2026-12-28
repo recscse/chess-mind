@@ -1,0 +1,159 @@
+name: TM-013 looping network and unseen mates
+on:
+  push:
+    paths:
+      - .github/workflows/tm013-loops.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  SOURCE_RUN: 52344826808
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies and Stockfish
+        run: |
+          python -m pip install -q -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq stockfish
+          echo "STOCKFISH=$(command -v stockfish || echo /usr/games/stockfish)" >> "$GITHUB_ENV"
+      - name: Collect forced mates from Lichess puzzles
+        run: |
+          mkdir -p data mates
+          python - <<'PY'
+          import collections,hashlib,io,json,re,urllib.request,zstandard
+          url='https://database.lichess.org/lichess_db_puzzle.csv.zst';need={'1':60000,'2':60000,'3':60000,'4':25000,'5':8000}
+          have=collections.Counter();h=hashlib.sha256()
+          with urllib.request.urlopen(url,timeout=120) as r,open('data/puzzles.csv','w',encoding='utf-8',newline='') as out:
+            meta={'url':url,'etag':r.headers.get('ETag'),'last_modified':r.headers.get('Last-Modified')}
+            with zstandard.ZstdDecompressor().stream_reader(r) as s,io.TextIOWrapper(s,encoding='utf-8',newline='') as src:
+              out.write(next(src))
+              for line in src:
+                m=re.search(r'\bmateIn([1-5])\b',line)
+                if m and have[m[1]]<need[m[1]]:
+                  have[m[1]]+=1;out.write(line);h.update(line.encode())
+                  if all(have[k]>=v for k,v in need.items()):break
+          meta.update(collected=dict(have),subset_sha256=h.hexdigest());print(meta)
+          json.dump(meta,open('mates/source.json','w'),indent=2)
+          PY
+          python -m chess_mind.transformer_mates prepare --source data/puzzles.csv --output mates --train 20000 --test 1000 | tee mates/counts.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tm013-mates
+          path: mates/
+          retention-days: 90
+  train:
+    needs: data
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: plain
+            flags: ''
+          - arm: looped
+            flags: --loops 4
+    env:
+      OMP_NUM_THREADS: 4
+      MKL_NUM_THREADS: 4
+      ARM: ${{ matrix.arm }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies and Stockfish
+        run: |
+          python -m pip install -q -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq stockfish
+          echo "STOCKFISH=$(command -v stockfish || echo /usr/games/stockfish)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: tm013-mates
+          path: mates
+      - name: Build the shared training set
+        run: |
+          fetch() {
+            for i in $(seq 1 90); do
+              gh run download $SOURCE_RUN -R "$GITHUB_REPOSITORY" -n "$1" -D "$2" && return 0
+              sleep 60
+            done
+            return 1
+          }
+          fetch tm011-sets .
+          tar --zstd -xf sets.tar.zst && rm sets.tar.zst && mkdir -p out
+          python - <<'PY'
+          import hashlib,itertools,json,shutil
+          from pathlib import Path
+          source,base=Path('sets/control'),Path('sets/base');base.mkdir()
+          m=json.loads((source/'manifest.json').read_text());n=m['counts']['train']-m['extra_rows']
+          with open(source/'train.jsonl') as f:rows=list(itertools.islice(f,n))
+          if any('"value_only"' in r for r in rows):raise SystemExit('base rows are mixed with extra rows')
+          (base/'train.jsonl').write_text(''.join(rows))
+          for s in ('validation','test'):shutil.copyfile(source/(s+'.jsonl'),base/(s+'.jsonl'))
+          m['counts']['train']=n;m['normalized_sha256']=m['base_sha256'];m['extra_rows']=0
+          (base/'manifest.json').write_text(json.dumps(m,indent=2));print(m)
+          PY
+          python -m chess_mind.transformer_leaves combine --data sets/base --extra mates/mates-train.jsonl --output sets/mixed --keep-policy | tee out/manifest.json
+      - name: Train
+        run: python -m chess_mind.transformer_train --data sets/mixed --checkpoint out/$ARM.pt --report out/training.json --preset tiny --epochs 6 --batch-size 128 --lr 0.0003 --seed 42 --device cpu --side-relative --move-aware ${{ matrix.flags }}
+      - name: Save the checkpoint before evaluation
+        uses: actions/upload-artifact@v4
+        with:
+          name: tm013-model-${{ matrix.arm }}
+          path: out/
+          retention-days: 90
+      - name: Test on unseen mates and ordinary positions
+        run: |
+          python -m chess_mind.transformer_mates evaluate --checkpoint out/$ARM.pt --mates mates/mates-test.jsonl --output out/mates.json --loops 1 2 4 8 16
+          python -m chess_mind.transformer_eval --data sets/mixed --checkpoint out/$ARM.pt --output out/evaluation.json
+          python -m chess_mind.transformer_attack_probe --data sets/mixed --checkpoint out/$ARM.pt --output out/attack-probe.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tm013-results-${{ matrix.arm }}
+          path: out/
+          retention-days: 90
+  compare:
+    needs: train
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies and Stockfish
+        run: |
+          python -m pip install -q -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq stockfish
+          echo "STOCKFISH=$(command -v stockfish || echo /usr/games/stockfish)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tm013-model-*
+          path: models
+          merge-multiple: true
+      - name: Compare on the shared test roots
+        run: |
+          gh run download $SOURCE_RUN -R "$GITHUB_REPOSITORY" -n tm011-data -D evidence
+          python -m chess_mind.transformer_leaves compare --roots evidence/roots.jsonl --checkpoints plain=models/plain.pt looped=models/looped.pt --references plain --output comparison.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tm013-comparison
+          path: comparison.json
+          retention-days: 90

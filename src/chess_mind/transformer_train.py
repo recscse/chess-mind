@@ -39,7 +39,14 @@ def collate(rows):
             torch.tensor([q+[0.]*(n-len(q)) for q in soft],dtype=torch.float32))
 
 def losses(model,batch,policy_weight=1.,value_weight=1.,soft_policy_weight=0.):
-    sq,meta,a,mask,t,w,q=batch;logits,v=model(sq,meta,a,mask)
+    sq,meta,a,mask,t,w,q=batch
+    if model.training and getattr(model,'loops',0)>1:
+        # Every loop must answer, so extra loops refine an answer instead of hiding it.
+        parts=[step_loss(logits,v,mask,t,w,q,policy_weight,value_weight,soft_policy_weight) for logits,v in model.forward_steps(sq,meta,a,mask)]
+        return (sum(p[0] for p in parts)/len(parts),*parts[-1][1:])
+    return step_loss(*model(sq,meta,a,mask),mask,t,w,q,policy_weight,value_weight,soft_policy_weight)
+
+def step_loss(logits,v,mask,t,w,q,policy_weight,value_weight,soft_policy_weight):
     lp=F.cross_entropy(logits,t,ignore_index=IGNORE,reduction='sum')/(t!=IGNORE).sum().clamp_min(1);lv=-(w*F.log_softmax(v,-1)).sum(-1).mean()
     logp=F.log_softmax(logits,-1).masked_fill(~mask,0.)
     soft=-(q*logp).sum(-1).mean()
@@ -64,7 +71,7 @@ def evaluate(model,loader,device,prior):
     return {'policy_loss':lp/n,'wdl_loss':lv/n,'top1':top1/n,'top3':top3/n,'brier':brier/n,'ece_10':ece,
             'prior_wdl_loss':baseline/n}
 
-def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,seed=42,device='auto',warmup=0.1,policy_weight=1.,value_weight=1.,soft_policy_weight=0.,side_relative=False,move_aware=False):
+def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,seed=42,device='auto',warmup=0.1,policy_weight=1.,value_weight=1.,soft_policy_weight=0.,side_relative=False,move_aware=False,loops=0):
     if epochs<1 or batch_size<1 or not 0<=warmup<1:raise ValueError('invalid training configuration')
     random.seed(seed);torch.manual_seed(seed)
     if torch.cuda.is_available():torch.cuda.manual_seed_all(seed)
@@ -73,7 +80,7 @@ def train(data,checkpoint,report,preset='tiny',epochs=10,batch_size=32,lr=3e-4,s
     device='cuda' if device=='auto' and torch.cuda.is_available() else 'cpu' if device=='auto' else device
     if device=='cuda' and not torch.cuda.is_available():raise RuntimeError('CUDA requested but unavailable')
     rows=load_rows(data);manifest=json.loads((Path(data)/'manifest.json').read_text())
-    cfg=replace(Config.preset(preset),side_relative=side_relative,move_aware=move_aware);model=ChessTransformer(cfg).to(device)
+    cfg=replace(Config.preset(preset),side_relative=side_relative,move_aware=move_aware,loops=loops);model=ChessTransformer(cfg).to(device)
     try:revision=subprocess.check_output(['git','rev-parse','HEAD'],text=True,stderr=subprocess.DEVNULL).strip()
     except (OSError,subprocess.CalledProcessError):revision=None
     gen=torch.Generator().manual_seed(seed)
@@ -121,6 +128,7 @@ def main():
     p.add_argument('--policy-weight',type=float,default=1.);p.add_argument('--value-weight',type=float,default=1.);p.add_argument('--soft-policy-weight',type=float,default=0.)
     p.add_argument('--side-relative',action='store_true',help='show boards from the side to move')
     p.add_argument('--move-aware',action='store_true',help='let attention follow how pieces can move')
+    p.add_argument('--loops',type=int,default=0,help='reuse all layers this many times')
     print(json.dumps(train(**vars(p.parse_args()))[-1],indent=2))
 
 if __name__=='__main__':main()

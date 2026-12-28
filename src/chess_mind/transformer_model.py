@@ -18,6 +18,7 @@ class Config:
     dropout:float=0.1
     side_relative:bool=False
     move_aware:bool=False
+    loops:int=0
     @classmethod
     def preset(cls,name):
         return {'tiny':cls(),'small':cls(192,6,6,768),'base':cls(384,8,8,1536)}[name]
@@ -97,6 +98,7 @@ class ChessTransformer(nn.Module):
     side_relative shows the network every board from the mover's side, so both
     colours share weights. Inputs, token order and WDL outputs stay absolute.
     move_aware lets attention follow how the pieces on this board can move.
+    loops reuses all blocks that many times; 0 is the plain single pass.
     """
     def __init__(self,config=Config()):
         super().__init__();self.config=config;d=config.d_model
@@ -107,6 +109,8 @@ class ChessTransformer(nn.Module):
         self.promotion=nn.Embedding(5,d//4);self.policy=nn.Sequential(nn.Linear(3*d+d//4,d),nn.GELU(),nn.Linear(d,1))
         self.value=nn.Sequential(nn.Linear(d,d),nn.GELU(),nn.Linear(d,3))
         self.movement=Movement() if config.move_aware else None
+        if config.loops<0:raise ValueError('loops must be nonnegative')
+        self.loops=config.loops;self.carry=nn.LayerNorm(d) if config.loops else None  # loops may be raised after training
         self.register_buffer('ranks',torch.arange(64)//8,persistent=False);self.register_buffer('files',torch.arange(64)%8,persistent=False)
         self.register_buffer('mirror',torch.arange(64)^56,persistent=False)
     def to_mover(self,squares,metadata):
@@ -122,28 +126,45 @@ class ChessTransformer(nn.Module):
         return torch.where(black,logits.flip(-1),logits)
     def wdl(self,encoded,metadata):
         return self.white_wdl(self.value(encoded[:,0]),metadata)
-    def encode(self,squares,metadata):
+    def encode_steps(self,squares,metadata,loops=None):
+        """Encoded board after each loop; a plain model has exactly one.
+
+        Every loop reuses the same blocks and sees the original board again, so
+        more loops add calculation without adding parameters.
+        """
         if squares.ndim!=2 or squares.shape[1]!=64 or metadata.shape!=(squares.shape[0],12):raise ValueError('expected [B,64] squares and [B,12] metadata')
+        loops=(self.loops or 1) if loops is None else loops
+        if loops<1 or (loops>1 and self.carry is None):raise ValueError('this model cannot run that many loops')
         black=metadata[:,0]<.5
         if self.config.side_relative:squares,metadata=self.to_mover(squares,metadata)
         x=self.piece(squares)+self.rank(self.ranks)+self.file(self.files)
-        x=torch.cat((self.cls.expand(x.shape[0],-1,-1)+self.meta(metadata).unsqueeze(1),x),dim=1)
+        x=start=torch.cat((self.cls.expand(x.shape[0],-1,-1)+self.meta(metadata).unsqueeze(1),x),dim=1)
         relations=None if self.movement is None else self.movement(squares)
-        for block in self.blocks:x=block(x,squares,relations)
-        x=self.norm(x)
-        if self.config.side_relative:
-            # Return tokens in absolute square order so action gathering is unchanged.
-            x=torch.cat((x[:,:1],torch.where(black[:,None,None],x[:,1:][:,self.mirror],x[:,1:])),dim=1)
+        for step in range(loops):
+            if step:x=start+self.carry(x)
+            for block in self.blocks:x=block(x,squares,relations)
+            y=self.norm(x)
+            if self.config.side_relative:
+                # Return tokens in absolute square order so action gathering is unchanged.
+                y=torch.cat((y[:,:1],torch.where(black[:,None,None],y[:,1:][:,self.mirror],y[:,1:])),dim=1)
+            yield y
+    def encode(self,squares,metadata,loops=None):
+        for x in self.encode_steps(squares,metadata,loops):pass
         return x
-    def forward(self,squares,metadata,actions,legal_mask):
-        if actions.ndim!=3 or actions.shape[-1]!=3 or legal_mask.shape!=actions.shape[:2] or legal_mask.dtype!=torch.bool:raise ValueError('invalid action mask')
-        if not legal_mask.any(dim=1).all():raise ValueError('each row requires at least one legal action; handle terminal positions separately')
-        x=self.encode(squares,metadata);b,n,_=actions.shape
+    def heads(self,x,metadata,actions,legal_mask):
+        b,n,_=actions.shape
         src=actions[:,:,0].unsqueeze(-1).expand(-1,-1,x.shape[-1]);dst=actions[:,:,1].unsqueeze(-1).expand_as(src)
         hs=x[:,1:].gather(1,src);ht=x[:,1:].gather(1,dst);hg=x[:,:1].expand(-1,n,-1)
         logits=self.policy(torch.cat((hs,ht,hg,self.promotion(actions[:,:,2])),dim=-1)).squeeze(-1)
         logits=logits.masked_fill(~legal_mask,float('-inf'))
         return logits,self.wdl(x,metadata)
+    def forward_steps(self,squares,metadata,actions,legal_mask,loops=None):
+        """Move scores and WDL after every loop."""
+        if actions.ndim!=3 or actions.shape[-1]!=3 or legal_mask.shape!=actions.shape[:2] or legal_mask.dtype!=torch.bool:raise ValueError('invalid action mask')
+        if not legal_mask.any(dim=1).all():raise ValueError('each row requires at least one legal action; handle terminal positions separately')
+        return [self.heads(x,metadata,actions,legal_mask) for x in self.encode_steps(squares,metadata,loops)]
+    def forward(self,squares,metadata,actions,legal_mask):
+        return self.forward_steps(squares,metadata,actions,legal_mask)[-1]
     def parameter_count(self):return sum(p.numel() for p in self.parameters())
 
 @torch.inference_mode()

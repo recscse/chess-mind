@@ -53,11 +53,24 @@ jobs:
           python -m chess_mind.transformer_data --source data/evals.jsonl --output data/tm001-full --limit 100000
           python -m chess_mind.tm001_audit --data data/tm001-full --output artifacts/tm001-full/audit.json
           cp data/tm001-full/manifest.json artifacts/tm001-full/dataset-manifest.json
+      - name: Install Stockfish baseline
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y stockfish
+          command -v stockfish || test -x /usr/games/stockfish
+      - name: Verify label direction against Stockfish before training
+        run: |
+          STOCKFISH=$(command -v stockfish || echo /usr/games/stockfish)
+          python -m chess_mind.transformer_value_check labels --data data/tm001-full --engine "$STOCKFISH" --positions 300 --output artifacts/tm001-full/label-check.json
       - name: Train tiny Transformer for 10 epochs
         run: |
           python -m chess_mind.transformer_train --data data/tm001-full --checkpoint artifacts/tm001-full/tm001.pt --report artifacts/tm001-full/training.json --preset tiny --epochs 10 --batch-size 128 --lr 0.0003 --seed 42 --device cpu
       - name: Evaluate held-out policy and WDL
         run: python -m chess_mind.transformer_eval --data data/tm001-full --checkpoint artifacts/tm001-full/tm001.pt --output artifacts/tm001-full/evaluation.json
+      - name: Compare WDL with piece counting on 1000 Stockfish-scored positions
+        run: |
+          STOCKFISH=$(command -v stockfish || echo /usr/games/stockfish)
+          python -m chess_mind.transformer_value_check model --data data/tm001-full --engine "$STOCKFISH" --checkpoint artifacts/tm001-full/tm001.pt --output artifacts/tm001-full/value-check.json
       - name: Evaluate independent Lichess puzzles
         run: python -m chess_mind.transformer_puzzles --checkpoint artifacts/tm001-full/tm001.pt --csv data/puzzles.csv --output artifacts/tm001-full/puzzles.json
       - name: Prepare fixed paired arena openings
@@ -75,11 +88,6 @@ jobs:
         run: python -m chess_mind.transformer_arena --checkpoint artifacts/tm001-full/tm001.pt --openings data/arena-openings.txt --output artifacts/tm001-full/arena-material.json --material-depth 1 --max-plies 160 --seed 42
       - name: Paired Transformer search arena against material depth 1
         run: python -m chess_mind.transformer_arena --checkpoint artifacts/tm001-full/tm001.pt --openings data/arena-openings.txt --output artifacts/tm001-full/arena-search-material.json --material-depth 1 --transformer-depth 2 --max-plies 160 --seed 42
-      - name: Install Stockfish baseline
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y stockfish
-          command -v stockfish || test -x /usr/games/stockfish
       - name: Paired arena against fixed-node Stockfish
         run: |
           head -n 4 data/arena-openings.txt > data/stockfish-openings.txt
@@ -92,4 +100,4 @@ jobs:
           name: tm001-full-${{ github.run_id }}
           path: artifacts/tm001-full/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90

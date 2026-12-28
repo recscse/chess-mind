@@ -28,7 +28,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--checkpoint', help='raw Transformer .pt checkpoint')
     parser.add_argument('--device', default='cpu')
-    parser.add_argument('--transformer-mode', choices=('raw','search','hybrid'), default='raw')
+    parser.add_argument('--transformer-mode', choices=('raw','search','hybrid','think'), default='raw')
     args = parser.parse_args()
     policy = None
     if args.checkpoint:

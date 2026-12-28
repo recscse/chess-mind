@@ -128,6 +128,8 @@ python -m chess_mind.web --checkpoint transformer.pt --transformer-mode search
 python -m chess_mind.uci --checkpoint transformer.pt --transformer-mode search
 # Strongest play: look-ahead that finishes captures and also counts pieces (not pure Transformer)
 python -m chess_mind.web --checkpoint transformer.pt --transformer-mode hybrid
+# Network only, looking ahead along the moves it suggests itself
+python -m chess_mind.web --checkpoint transformer.pt --transformer-mode think
 ```
 
 Raw mode is 0-ply. Search mode uses the existing alpha-beta engine with a monotonic White-relative WDL utility scaled by 10,000 as an internal proxy; it is not calibrated centipawns. UCI emits WDL and proxy information as info strings rather than claiming a centipawn conversion. Add `--transformer-depth 1` or higher to arena commands for explicit search-backed evaluation; default 0 is raw. Existing classical and NumPy checkpoint paths remain available. The current CI workflow tests tensor shapes, legal masking, test-only overfitting, checkpoint round-trip, data contracts and existing controls; real-data training, GPU throughput, puzzle and arena results are separate experiments. No strength, novelty, calibrated outcome probability or paper-ready claim is established by smoke tests.

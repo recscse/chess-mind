@@ -45,7 +45,7 @@ dialog{background:var(--panel);color:var(--text);border:0;border-radius:10px;pad
 <div class="player" id="bottom"></div></div>
 <aside><header><h1>Chess Mind</h1><span id="engineName"></span></header><p id="status" role="status" aria-live="polite">Loading…</p>
 <section id="oddsBox"><h2>Win chances</h2><div class="odds"><div><b id="oW">–</b><span>White</span></div><div><b id="oD">–</b><span>Draw</span></div><div><b id="oB">–</b><span>Black</span></div></div></section>
-<section><h2 id="ideasTitle">AI's last decision</h2><div id="ideas"><p class="note">Shown after the AI moves.</p></div><p class="note" id="work"></p></section>
+<section><h2 id="ideasTitle">AI's last decision</h2><div id="ideas"><p class="note">Shown after the AI moves.</p></div><p class="note" id="line"></p><p class="note" id="work"></p></section>
 <div id="moves" aria-label="Moves"></div>
 <div class="nav"><button id="first" aria-label="First move">|◀</button><button id="prev" aria-label="Previous move">◀</button><button id="next" aria-label="Next move">▶</button><button id="lastm" aria-label="Latest move">▶|</button></div>
 <div class="acts"><button id="undo">Undo</button><button id="hint">Hint</button><button id="flip">Flip</button><button id="copy" title="Copy the game as PGN">Copy</button></div>
@@ -87,8 +87,9 @@ function render(slide){
   $("first").disabled=$("prev").disabled=n===0;$("next").disabled=$("lastm").disabled=live();$("undo").disabled=busy||!game.history.some((_,i)=>(i%2===0)===($("color").value==="white"));$("hint").disabled=!canMove()||!game.insight;$("copy").disabled=!game.history.length}
 function odds(){let w=game.insight?.wdl;if(game.status!=="playing")w=game.winner?(game.winner==="white"?[1,0,0]:[0,0,1]):[0,1,0];$("oddsBox").hidden=!w;$("bar").classList.toggle("flip",flipped);$("bar").style.visibility=w?"":"hidden";if(!w)return;
   const pc=w.map(x=>Math.round(x*100));[["oW","barW"],["oD","barD"],["oB","barB"]].forEach(([o,k],i)=>{$(o).textContent=pc[i]+"%";$(k).style.flexBasis=w[i]*100+"%"});$("bar").setAttribute("aria-label",`White ${pc[0]}%, draw ${pc[1]}%, Black ${pc[2]}%`)}
-function ideas(){const box=$("ideas");if(!thought){box.replaceChildren(make("p","note","Shown after the AI moves."));$("work").textContent="";return}
+function ideas(){const box=$("ideas");if(!thought){box.replaceChildren(make("p","note","Shown after the AI moves."));$("work").textContent=$("line").textContent="";return}
   box.replaceChildren(...(thought.candidates||[]).map(c=>{const r=make("div","idea"+(c.uci===thought.move?" played":"")),bar=make("div"),fill=make("span");fill.style.width=c.p*100+"%";bar.append(fill);r.append(make("b","",c.san),bar,make("small","",Math.round(c.p*100)+"%"));return r}));
+  $("line").textContent=thought.line?.length>1?"It expects: "+thought.line.join(" → "):"";
   $("work").textContent=`Played ${thought.san} after checking ${thought.nodes.toLocaleString()} ${thought.nodes===1?"position":"positions"} in ${thought.seconds.toFixed(1)} s.`+(thought.candidates?" Bars show its first instinct.":"")}
 function moves(n){const box=$("moves");box.replaceChildren();game.san.forEach((s,i)=>{if(i%2===0)box.append(make("span","",i/2+1+"."));const b=make("button",i+1===n?"now":"",s);b.onclick=()=>go(i+1);box.append(b)});const now=box.querySelector(".now");if(now)box.scrollTop=now.offsetTop-box.offsetTop-box.clientHeight/2}
 function ending(){const y=$("color").value,why={CHECKMATE:"by checkmate",STALEMATE:"by stalemate",INSUFFICIENT_MATERIAL:"not enough pieces to win",THREEFOLD_REPETITION:"position repeated three times",FIFTY_MOVES:"fifty moves without progress"}[game.status]||game.status.toLowerCase().replaceAll("_"," ");return[game.winner?(game.winner===y?"You won":"Chess Mind won"):"Draw",why[0].toUpperCase()+why.slice(1)]}

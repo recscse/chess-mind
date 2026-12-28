@@ -55,13 +55,13 @@ def run(checkpoint,openings,output,material_depth=1,stockfish=None,stockfish_dep
     result={'opponent':label,'openings':len(fens),'max_plies':max_plies,'material_depth':material_depth if not stockfish else None,
             'stockfish_cap':{'depth':stockfish_depth,'nodes':stockfish_nodes,'time':stockfish_time} if stockfish else None,
             'stockfish_id':engine_id,
-            'transformer_depth':transformer_depth,'transformer_mode':'raw' if transformer_depth==0 else 'wdl-value search' if transformer_mode=='search' else 'hybrid value and material search',
+            'transformer_depth':transformer_depth,'transformer_mode':'raw' if transformer_depth==0 else 'wdl-value search' if transformer_mode=='search' else 'hybrid value and material search' if transformer_mode=='hybrid' else 'neural thinking',
             'metrics':summary(pairs,seed),'pairs':pairs,'checkpoint_metadata':meta}
     Path(output).write_text(json.dumps(result,indent=2));return result
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--checkpoint',required=True);p.add_argument('--openings',required=True);p.add_argument('--output',required=True)
-    p.add_argument('--material-depth',type=int,default=1);p.add_argument('--stockfish');p.add_argument('--stockfish-depth',type=int);p.add_argument('--stockfish-nodes',type=int);p.add_argument('--stockfish-time',type=float);p.add_argument('--max-plies',type=int,default=200);p.add_argument('--seed',type=int,default=42);p.add_argument('--transformer-depth',type=int,default=0);p.add_argument('--transformer-mode',choices=('search','hybrid'),default='search')
+    p.add_argument('--material-depth',type=int,default=1);p.add_argument('--stockfish');p.add_argument('--stockfish-depth',type=int);p.add_argument('--stockfish-nodes',type=int);p.add_argument('--stockfish-time',type=float);p.add_argument('--max-plies',type=int,default=200);p.add_argument('--seed',type=int,default=42);p.add_argument('--transformer-depth',type=int,default=0);p.add_argument('--transformer-mode',choices=('search','hybrid','think'),default='search')
     print(json.dumps(run(**vars(p.parse_args()))['metrics'],indent=2))
 
 if __name__=='__main__':main()

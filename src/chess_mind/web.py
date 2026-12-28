@@ -42,6 +42,16 @@ def insight(board):
         return None
     return ENGINE_POLICY.insight(board)
 
+def expected_line(board, result):
+    """SAN of the moves the engine expects from both sides, starting with its own."""
+    b, line = board.copy(stack=True), []
+    if result.move is not None:
+        b.pop()
+    for move in result.pv:
+        line.append(b.san(move))
+        b.push(move)
+    return line
+
 def state(board, result=None, considered=None):
     outcome = board.outcome(claim_draw=False)
     if outcome is None and board.is_repetition(3):
@@ -57,7 +67,7 @@ def state(board, result=None, considered=None):
         winner=("white" if outcome.winner else "black") if outcome and outcome.winner is not None else None,
         engine=None if result is None else dict(move=result.move.uci() if result.move else None,
             score=result.score, nodes=result.nodes, seconds=result.seconds,
-            pv=[m.uci() for m in result.pv], evaluator=ENGINE_NAME,
+            pv=[m.uci() for m in result.pv], line=expected_line(board, result), evaluator=ENGINE_NAME,
             san=game['san'][-1] if result.move else None,
             candidates=considered['moves'] if considered else None,
             wdl=list(result.wdl) if hasattr(result, 'wdl') else None))
@@ -121,7 +131,8 @@ def configure_engine(checkpoint=None, transformer_mode='raw'):
         ENGINE_POLICY = TransformerPolicy(checkpoint, mode=transformer_mode)
         ENGINE_EVALUATOR = None
         ENGINE_NAME = {'raw': 'Transformer, instinct only (0-ply)', 'search': 'Transformer with look-ahead',
-                       'hybrid': 'Transformer with look-ahead and piece count'}[transformer_mode]
+                       'hybrid': 'Transformer with look-ahead and piece count',
+                       'think': 'Transformer thinking with its own moves'}[transformer_mode]
         return
     ENGINE_POLICY = None
     from chess_mind.value import load_checkpoint
@@ -132,7 +143,7 @@ def configure_engine(checkpoint=None, transformer_mode='raw'):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--checkpoint', help='trained .npz value or .pt transformer checkpoint')
-    parser.add_argument('--transformer-mode', choices=('raw','search','hybrid'), default='raw')
+    parser.add_argument('--transformer-mode', choices=('raw','search','hybrid','think'), default='raw')
     args = parser.parse_args()
     configure_engine(args.checkpoint, args.transformer_mode)
     with ThreadingHTTPServer(("127.0.0.1", 8765), Handler) as server:

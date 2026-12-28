@@ -6,7 +6,9 @@ import torch
 from .transformer_model import load_checkpoint,predict
 from .search import MATE,ordered_moves,search,rule_draw,settle
 from .transformer_future import progress_scale,value_white
+from .transformer_think import best_line,ranked,think
 
+THINK_STEPS=200  # imagined positions per look-ahead level
 MATERIAL_WEIGHT=.5
 LEAF_BATCH=8
 
@@ -21,7 +23,7 @@ class PolicyResult:
 
 class TransformerPolicy:
     def __init__(self,path,device='cpu',mode='raw'):
-        if mode not in ('raw','search','hybrid'):raise ValueError('unknown transformer mode')
+        if mode not in ('raw','search','hybrid','think'):raise ValueError('unknown transformer mode')
         self.model,self.metadata=load_checkpoint(path,device);self.mode=mode
     @torch.inference_mode()
     def evaluate_cp(self,board):
@@ -89,6 +91,10 @@ class TransformerPolicy:
     def choose(self,board,depth=1,should_stop=None):
         start=perf_counter()
         moves,policy,wdl=predict(self.model,board)
+        if self.mode=='think':
+            root=think(self.model,board,THINK_STEPS*depth,should_stop);move,child=ranked(root)[0]
+            score=int(round(10000*child.value))*(1 if board.turn else -1)
+            return PolicyResult(move,score,best_line(root),root.visits,perf_counter()-start,tuple(float(x) for x in wdl))
         if self.mode!='raw':
             leaves=self.leaf_evaluator(self.evaluate_settled if self.mode=='hybrid' else None)
             result=search(board,depth,evaluator=leaves,should_stop=should_stop,repetition_draws=True)

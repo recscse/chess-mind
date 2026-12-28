@@ -6,7 +6,7 @@ Extend this repository; do not rebuild it. Explain results to the owner in plain
 
 A small Transformer that learns from limited training, imagines its own moves and the opponent's replies, and picks moves that lead toward winning, from any position and with either colour.
 
-**The network must do the chess thinking.** The owner does not want hand-written evaluation (such as piece counting) or an outside engine choosing moves. Use those only for training labels, for checking, and as controls to beat. Run the UI in `raw` mode (network only) unless the owner asks for another mode, and always say which mode is running.
+**The network must do the chess thinking.** The owner does not want hand-written evaluation (such as piece counting) or an outside engine choosing moves. Use those only for training labels, for checking, and as controls to beat. Run the UI in `think` mode (the network looks ahead along its own suggested moves) or `raw` (first instinct) unless the owner asks for another mode, and always say which mode is running.
 
 Research question: do learned representations of candidate moves, opponent replies and future consequences beat (a) the direct Transformer policy and (b) classical search, in decision quality or compute? Do not assume yes.
 
@@ -15,6 +15,7 @@ Research question: do learned representations of candidate moves, opponent repli
 - **Results for TM-001 to TM-009 from before commit `5d800cc` are invalid.** Black-to-move labels had the wrong sign. This includes "direct policy is strongest" and the checkpoint starting `121506af`.
 - Corrected TM-001 (tiny, run 52326388589): predicts outcomes better than piece counting (cross-entropy 0.676 vs 0.809), top-1 26.6%. It lost 7 and drew 1 of 8 games against Stockfish at 1,000 nodes.
 - Side-relative TM-001 (branch run 52330523706): better policy (top-1 28.7%), slightly worse value (cross-entropy 0.702), no significant look-ahead difference (`hybrid` regret 107 vs 97, difference CI -13 to 35). Not promoted.
+- `think` mode (side-relative TM-001, 150 labelled positions): mean capped regret 221 raw, 175 with 100 imagined positions, 135 with 400 (difference from raw -86, CI -135 to -40). The network plays better by thinking with its own policy and value. It still undervalues lost pieces.
 - The value head hardly notices material: it fails the queen-odds sanity test and gives pieces away.
 - Two-ply look-ahead, 150 labelled positions, mean capped regret (lower is better):
 
@@ -61,7 +62,7 @@ Actual presets: tiny 64 wide, 4 layers, 224,852 parameters; small 192, 6, 2,872,
 
 ```
 python -m pytest -q
-python -m chess_mind.web --checkpoint MODEL.pt --transformer-mode raw    # http://127.0.0.1:8765
+python -m chess_mind.web --checkpoint MODEL.pt --transformer-mode think    # http://127.0.0.1:8765
 python -m chess_mind.transformer_arena --checkpoint MODEL.pt --openings OPENINGS.txt --output out.json --transformer-depth 2
 ```
 

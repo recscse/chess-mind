@@ -119,7 +119,9 @@ def configure_engine(checkpoint=None, transformer_mode='raw'):
     if str(checkpoint).endswith('.pt'):
         from chess_mind.transformer_agent import TransformerPolicy
         ENGINE_POLICY = TransformerPolicy(checkpoint, mode=transformer_mode)
-        ENGINE_EVALUATOR, ENGINE_NAME = None, 'Transformer, instinct only (0-ply)' if transformer_mode == 'raw' else 'Transformer with look-ahead'
+        ENGINE_EVALUATOR = None
+        ENGINE_NAME = {'raw': 'Transformer, instinct only (0-ply)', 'search': 'Transformer with look-ahead',
+                       'hybrid': 'Transformer with look-ahead and piece count'}[transformer_mode]
         return
     ENGINE_POLICY = None
     from chess_mind.value import load_checkpoint
@@ -130,7 +132,7 @@ def configure_engine(checkpoint=None, transformer_mode='raw'):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--checkpoint', help='trained .npz value or .pt transformer checkpoint')
-    parser.add_argument('--transformer-mode', choices=('raw','search'), default='raw')
+    parser.add_argument('--transformer-mode', choices=('raw','search','hybrid'), default='raw')
     args = parser.parse_args()
     configure_engine(args.checkpoint, args.transformer_mode)
     with ThreadingHTTPServer(("127.0.0.1", 8765), Handler) as server:

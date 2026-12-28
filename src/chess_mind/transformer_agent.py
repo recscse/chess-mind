@@ -1,10 +1,14 @@
 """Playable raw-policy adapter for a trained Transformer checkpoint."""
 from dataclasses import dataclass
+import math
 from time import perf_counter
 import torch
 from .transformer_model import load_checkpoint,predict
-from .search import search,rule_draw
-from .transformer_future import value_white
+from .search import MATE,ordered_moves,search,rule_draw,settle
+from .transformer_future import progress_scale,value_white
+
+MATERIAL_WEIGHT=.5
+LEAF_BATCH=8
 
 @dataclass(frozen=True)
 class PolicyResult:
@@ -17,7 +21,7 @@ class PolicyResult:
 
 class TransformerPolicy:
     def __init__(self,path,device='cpu',mode='raw'):
-        if mode not in ('raw','search'):raise ValueError('unknown transformer mode')
+        if mode not in ('raw','search','hybrid'):raise ValueError('unknown transformer mode')
         self.model,self.metadata=load_checkpoint(path,device);self.mode=mode
     @torch.inference_mode()
     def evaluate_cp(self,board):
@@ -28,26 +32,45 @@ class TransformerPolicy:
     def evaluate_many(self,boards):
         device=next(self.model.parameters()).device
         return [int(round(10000*v)) for v in value_white(self.model,boards,device,batch_size=256)]
-    def leaf_evaluator(self):
-        """evaluate_cp with a per-search cache.
+    def evaluate_settled(self,boards):
+        """Learned value averaged with a piece count, both after pending captures.
 
-        Alpha-beta often rejects a parent after one reply, so the first leaf is
-        scored alone; a second one triggers a single batch for all its siblings.
+        The small value head barely notices a lost piece, so this mode adds an
+        exact count. It is a hybrid: do not report it as pure Transformer play.
         """
-        cache={};started=set()
+        settled=[settle(b) for b in boards];device=next(self.model.parameters()).device
+        learned=value_white(self.model,[b for _,b in settled],device,batch_size=256)
+        out=[]
+        for board,(score,quiet),v in zip(boards,settled,learned):
+            if abs(score)>MATE//2:value=math.copysign(1,score)
+            elif quiet.outcome(claim_draw=False) is not None:value=0.
+            else:value=(1-MATERIAL_WEIGHT)*v+MATERIAL_WEIGHT*math.tanh(score/400)*progress_scale(quiet)
+            out.append(int(round(10000*value)))
+        return out
+    def leaf_evaluator(self,evaluate_boards=None):
+        """Leaf scores with a per-search cache.
+
+        Alpha-beta often rejects a parent after a few replies, so the first leaf
+        is scored alone and its siblings follow in small batches, in search order.
+        """
+        evaluate_boards=evaluate_boards or self.evaluate_many;cache={};waiting={}
         def evaluate(board):
             key=board.fen()
             if key in cache:return cache[key]
             group=[board]
             if board.move_stack:
                 parent=board.copy(stack=1);parent.pop();name=parent.fen()
-                if name in started:
-                    group=[]
-                    for move in parent.legal_moves:
-                        child=parent.copy(stack=False);child.push(move)
-                        if child.fen() not in cache:group.append(child)
-                started.add(name)
-            cache.update(zip((b.fen() for b in group),self.evaluate_many(group)))
+                if name not in waiting:waiting[name]=None
+                else:
+                    if waiting[name] is None:
+                        waiting[name]=[]
+                        for move in reversed(ordered_moves(parent)):
+                            child=parent.copy(stack=False);child.push(move);waiting[name].append(child)
+                    rest=waiting[name]
+                    while rest and len(group)<LEAF_BATCH:
+                        child=rest.pop();fen=child.fen()
+                        if fen!=key and fen not in cache:group.append(child)
+            cache.update(zip((b.fen() for b in group),evaluate_boards(group)))
             return cache[key]
         return evaluate
     def insight(self,board,top=3):
@@ -66,8 +89,9 @@ class TransformerPolicy:
     def choose(self,board,depth=1,should_stop=None):
         start=perf_counter()
         moves,policy,wdl=predict(self.model,board)
-        if self.mode=='search':
-            result=search(board,depth,evaluator=self.leaf_evaluator(),should_stop=should_stop,repetition_draws=True)
+        if self.mode!='raw':
+            leaves=self.leaf_evaluator(self.evaluate_settled if self.mode=='hybrid' else None)
+            result=search(board,depth,evaluator=leaves,should_stop=should_stop,repetition_draws=True)
             return PolicyResult(result.move,result.score,result.pv,result.nodes,perf_counter()-start,tuple(float(x) for x in wdl))
         move=self.policy_move(board,moves,policy,wdl)
         return PolicyResult(move,None,(move,),len(moves),perf_counter()-start,tuple(float(x) for x in wdl))

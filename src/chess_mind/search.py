@@ -26,6 +26,54 @@ def rule_draw(board):
     """
     return board.is_repetition(2) or board.is_fifty_moves()
 
+def ordered_moves(board):
+    """Captures first, then a fixed order, so results are reproducible."""
+    return sorted(board.legal_moves, key=lambda m: (not board.is_capture(m), m.uci()))
+
+def material(board):
+    """White-relative piece count in centipawns."""
+    return sum(v * (len(board.pieces(p, chess.WHITE)) - len(board.pieces(p, chess.BLACK))) for p, v in VALUES.items())
+
+def settle(board, max_ply=8):
+    """Play out pending captures and return (white-relative score, resulting board).
+
+    Stops a fixed-depth search from judging a position halfway through a trade.
+    Either side may decline to capture. A side in check must answer it, so a
+    forced mate inside the exchange is found and scored exactly.
+    """
+    b = board.copy(stack=False)
+    def visit(stand, alpha, beta, ply):
+        check = b.is_check()
+        if ply >= max_ply:
+            return stand, ()
+        if check:
+            moves, best = list(b.legal_moves), -MATE + ply
+        else:
+            best = stand
+            if best >= beta:
+                return best, ()
+            moves = list(b.generate_legal_captures())
+            alpha = max(alpha, best)
+        def gain(m):
+            taken = chess.PAWN if b.is_en_passant(m) else b.piece_type_at(m.to_square)
+            return (VALUES[taken] if taken else 0) + (VALUES[m.promotion] - VALUES[chess.PAWN] if m.promotion else 0)
+        line = ()
+        for g, _, m in sorted(((gain(m), -VALUES[b.piece_type_at(m.from_square)], m) for m in moves), key=lambda x: (-x[0], -x[1], x[2].uci())):
+            b.push(m)
+            score, rest = visit(-stand - g, -beta, -alpha, ply + 1)
+            b.pop()
+            if -score > best:
+                best, line = -score, (m,) + rest
+            alpha = max(alpha, best)
+            if alpha >= beta:
+                break
+        return best, line
+    sign = 1 if board.turn else -1
+    score, line = visit(sign * material(b), -10**9, 10**9, 0)
+    for m in line:
+        b.push(m)
+    return sign * score, b
+
 def search(board, depth, evaluator=None, should_stop=None, repetition_draws=False):
     if depth < 0:
         raise ValueError('depth must be nonnegative')
@@ -47,7 +95,7 @@ def search(board, depth, evaluator=None, should_stop=None, repetition_draws=Fals
         white = b.turn == chess.WHITE
         best = -10**9 if white else 10**9
         pv = ()
-        moves = sorted(b.legal_moves, key=lambda m: (not b.is_capture(m), m.uci()))
+        moves = ordered_moves(b)
         for m in moves:
             b.push(m)
             try:

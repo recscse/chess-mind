@@ -1,5 +1,11 @@
 name: TM-006 action Q pilot
 on:
+  push:
+    branches: [feature/tm004-action-evaluation]
+    paths:
+      - '.github/workflows/tm006-action-q.yml'
+      - 'src/chess_mind/transformer_action_q.py'
+      - 'tests/test_transformer_action_q.py'
   workflow_dispatch:
     inputs:
       epochs:
@@ -59,7 +65,8 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
-          from chess_mind.transformer_ranking import load_labels,metrics
+          from chess_mind.transformer_ranking import load_labels,collate
+          import torch
           from chess_mind.transformer_model import load_checkpoint
           from chess_mind.transformer_action_q import load_q,metrics as qm
           from chess_mind.transformer_action_v3 import digest
@@ -68,7 +75,22 @@ jobs:
           candidate,obj=load_q('artifacts/q/best.pt')
           assert obj['signature']['parent_sha256']==digest('artifacts/parent/tm001.pt')
           assert not ({r['position_hash'] for r in rows}&{r['position_hash'] for s in ('train','validation') for r in load_labels('artifacts/labels/'+s+'.jsonl')})
-          result={'scope':'independent all-legal fixed-node teacher estimates, not playing strength','parent':metrics(parent,rows),'candidate':qm(candidate,rows),'parent_sha256':digest('artifacts/parent/tm001.pt'),'candidate_sha256':digest('artifacts/q/best.pt'),'test_labels_sha256':digest('artifacts/labels/test.jsonl'),'selected_epoch':obj['epoch']}
+          parent.eval()
+          n=t1=t3=0
+          regret=0.
+          with torch.inference_mode():
+              for start in range(0,len(rows),32):
+                  sq,md,a,m,s=collate(rows[start:start+32])
+                  logits,_=parent(sq,md,a,m)
+                  order=logits.argsort(-1,descending=True)
+                  best=s.masked_fill(~m,float('-inf')).max(-1).values
+                  chosen=s.gather(1,order[:,:1]).squeeze(1)
+                  top=s.gather(1,order[:,:3])
+                  n+=len(sq); t1+=(chosen==best).sum().item()
+                  t3+=((top==best[:,None]) & m.gather(1,order[:,:3])).any(-1).sum().item()
+                  regret+=(best-chosen).sum().item()
+          parent_metrics={'positions':n,'top1':t1/n,'top3':t3/n,'mean_raw_regret_cp':regret/n}
+          result={'scope':'independent all-legal fixed-node teacher estimates, not playing strength','parent':parent_metrics,'candidate':qm(candidate,rows),'parent_sha256':digest('artifacts/parent/tm001.pt'),'candidate_sha256':digest('artifacts/q/best.pt'),'test_labels_sha256':digest('artifacts/labels/test.jsonl'),'selected_epoch':obj['epoch']}
           Path('artifacts/q/comparison.json').write_text(json.dumps(result,indent=2)+'\n')
           print(json.dumps(result,indent=2))
           PY

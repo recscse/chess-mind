@@ -1,0 +1,104 @@
+name: TM-005 relative ranking pilot
+on:
+  push:
+    branches: [feature/tm004-action-evaluation]
+  workflow_dispatch:
+    inputs:
+      train_positions:
+        description: Training positions
+        default: '300'
+      validation_positions:
+        description: Validation positions
+        default: '100'
+      test_positions:
+        description: Independent test positions
+        default: '50'
+      nodes:
+        description: Stockfish nodes per root move
+        default: '1000'
+jobs:
+  ranking:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      actions: read
+    env:
+      OMP_NUM_THREADS: 2
+      MKL_NUM_THREADS: 2
+      TRAIN_N: ${{ inputs.train_positions || '300' }}
+      VAL_N: ${{ inputs.validation_positions || '100' }}
+      TEST_N: ${{ inputs.test_positions || '50' }}
+      NODES: ${{ inputs.nodes || '1000' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install and test ranking contracts
+        run: |
+          set -euo pipefail
+          python -m pip install -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          python -m pytest tests/test_transformer_ranking.py tests/test_transformer_action_v4.py -q
+      - name: Download unchanged parent checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/parent artifacts/ranking data/prepared
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51895653367/artifacts" --jq '.artifacts[] | select(.name == "tm001-full-51895653367" and .expired == false) | .id')
+          test -n "$id"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > artifacts/parent/archive.zip
+          unzip -p artifacts/parent/archive.zip tm001.pt > artifacts/parent/tm001.pt
+          echo '121506afecb10b208cf06de87152130b17e33a2ba20cb448e824b1166f19808b  artifacts/parent/tm001.pt' | sha256sum -c -
+      - name: Prepare real source and verify parent provenance
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import urllib.request,io,zstandard
+          u='https://database.lichess.org/lichess_db_eval.jsonl.zst'
+          with urllib.request.urlopen(u,timeout=120) as r, zstandard.ZstdDecompressor().stream_reader(r) as s, io.TextIOWrapper(s,encoding='utf-8') as f, open('data/source.jsonl','w') as out:
+              for i,line in enumerate(f):
+                  if i>=250000:break
+                  out.write(line)
+          PY
+          python -m chess_mind.transformer_data --source data/source.jsonl --output data/prepared --limit 100000
+          python - <<'PY'
+          import json,torch
+          from pathlib import Path
+          from chess_mind.transformer_data import iter_jsonl
+          m=json.loads(Path('data/prepared/manifest.json').read_text())
+          parent=torch.load('artifacts/parent/tm001.pt',map_location='cpu',weights_only=True)
+          assert parent['metadata']['dataset_sha256']==m['normalized_sha256'], 'parent source mismatch'
+          ids={s:{r['position_hash'] for r in iter_jsonl('data/prepared/'+s+'.jsonl')} for s in ('train','validation','test')}
+          assert not (ids['train']&ids['validation'] or ids['train']&ids['test'] or ids['validation']&ids['test']), 'split overlap'
+          PY
+      - name: Generate all-legal teacher labels
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y stockfish
+          for spec in "train $TRAIN_N" "validation $VAL_N" "test $TEST_N"; do
+            read -r split count <<< "$spec"
+            python -m chess_mind.transformer_ranking generate --source "data/prepared/$split.jsonl" --output "artifacts/ranking/$split.jsonl" --engine /usr/games/stockfish --nodes "$NODES" --limit "$count" | tee "artifacts/ranking/$split-manifest.json"
+          done
+          python - <<'PY'
+          import json
+          from chess_mind.transformer_ranking import load_labels
+          sets={s:{r['position_hash'] for r in load_labels('artifacts/ranking/'+s+'.jsonl')} for s in ('train','validation','test')}
+          assert not (sets['train']&sets['validation'] or sets['train']&sets['test'] or sets['validation']&sets['test'])
+          PY
+      - name: Fine-tune ranking model
+        run: |
+          set -euo pipefail
+          python -m chess_mind.transformer_ranking fit --train-path artifacts/ranking/train.jsonl --val-path artifacts/ranking/validation.jsonl --initial artifacts/parent/tm001.pt --best-path artifacts/ranking/best.pt --report artifacts/ranking/train-report.json --epochs 10 --batch-size 32 --device cpu
+      - name: Compare against unchanged parent on independent positions
+        run: |
+          set -euo pipefail
+          python -m chess_mind.transformer_ranking_eval --labels-path artifacts/ranking/test.jsonl --parent-path artifacts/parent/tm001.pt --candidate-path artifacts/ranking/best.pt --output artifacts/ranking/comparison.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tm005-ranking-${{ github.run_id }}
+          path: artifacts/ranking/
+          if-no-files-found: warn

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="760" viewBox="0 0 960 760" role="img" aria-labelledby="title desc">
+<title id="title">Chess Mind TM-005 relative move ranking architecture</title>
+<desc id="desc">Exact chess state feeds a transformer policy and value model. A separate Stockfish teacher evaluates all legal moves, supplying listwise and pairwise ranking targets for training. Independent test evaluation compares parent and ranking checkpoints.</desc>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8Z" fill="#64748b"/></marker><style>text{font-family:Arial,sans-serif;fill:#172033}.head{font-size:28px;font-weight:700}.sub{font-size:15px;fill:#475569}.label{font-size:18px;font-weight:700}.small{font-size:14px;fill:#475569}.line{stroke:#64748b;stroke-width:2;fill:none;marker-end:url(#arrow)}.box{stroke-width:2;rx:12}</style></defs>
+<rect width="960" height="760" fill="#f8fafc"/>
+<text x="480" y="42" text-anchor="middle" class="head">Chess Mind · TM-005</text>
+<text x="480" y="69" text-anchor="middle" class="sub">Learn relative move quality before opponent-aware futures</text>
+<rect class="box" x="320" y="94" width="320" height="72" fill="#e2e8f0" stroke="#64748b"/><text class="label" x="480" y="122" text-anchor="middle">Real chess position</text><text class="small" x="480" y="145" text-anchor="middle">FEN · legal moves · position hash</text>
+<path class="line" d="M480 166 V194 H230 V220"/><path class="line" d="M480 194 H730 V220"/>
+<rect class="box" x="45" y="220" width="370" height="92" fill="#dbeafe" stroke="#2563eb"/><text class="label" x="230" y="249" text-anchor="middle">Chess Transformer</text><text class="small" x="230" y="272" text-anchor="middle">64 square tokens + CLS metadata</text><text class="small" x="230" y="294" text-anchor="middle">Policy logits + White-relative WDL</text>
+<rect class="box" x="545" y="220" width="370" height="92" fill="#ffedd5" stroke="#d97706"/><text class="label" x="730" y="249" text-anchor="middle">Stockfish teacher</text><text class="small" x="730" y="272" text-anchor="middle">Every legal root · fixed nodes · 1 thread</text><text class="small" x="730" y="294" text-anchor="middle">Side-to-move score · cp / mate convention</text>
+<path class="line" d="M730 312 V350 H480 V375"/><path class="line" d="M230 312 V350 H480 V375"/>
+<rect class="box" x="225" y="375" width="510" height="100" fill="#dcfce7" stroke="#16a34a"/><text class="label" x="480" y="403" text-anchor="middle">Relative ranking objective</text><text class="small" x="480" y="426" text-anchor="middle">Pairwise: prefer stronger moves; ignore near ties</text><text class="small" x="480" y="447" text-anchor="middle">Listwise: match soft teacher distribution over legal moves</text><text class="small" x="480" y="466" text-anchor="middle">WDL distillation preserves parent outcome head</text>
+<path class="line" d="M480 475 V510"/>
+<rect class="box" x="300" y="510" width="360" height="70" fill="#dbeafe" stroke="#2563eb"/><text class="label" x="480" y="539" text-anchor="middle">TM-005 checkpoint</text><text class="small" x="480" y="562" text-anchor="middle">Select by validation regret · retain parent baseline</text>
+<path class="line" d="M480 580 V615"/>
+<rect class="box" x="130" y="615" width="700" height="94" fill="#f1f5f9" stroke="#64748b"/><text class="label" x="480" y="644" text-anchor="middle">Independent all-legal evaluation</text><text class="small" x="480" y="667" text-anchor="middle">TM-001 vs TM-005 · top-1 / top-3 · regret · per-position evidence</text><text class="small" x="480" y="690" text-anchor="middle">Future TM-006: learned opponent reply head, not implemented here</text>
+<text x="480" y="742" text-anchor="middle" class="small">Architecture diagram · not measured performance · TM-005</text>
+</svg>

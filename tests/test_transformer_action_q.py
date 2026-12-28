@@ -1,5 +1,5 @@
 import pytest
-import torch
+torch = pytest.importorskip('torch')
 from chess_mind.transformer_model import ChessTransformer,Config,save_checkpoint
 from chess_mind.transformer_action_q import ActionQTransformer,q_loss,load_q,KIND
 from chess_mind.transformer_action_v3 import atomic_save

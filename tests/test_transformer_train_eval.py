@@ -26,3 +26,13 @@ def test_arena_unfinished_excluded():
     r=summary(pairs,bootstrap=100)
     assert (r['wins'],r['draws'],r['losses'],r['unfinished'],r['completed'])==(1,1,1,1,3)
     assert r['score']==.5 and r['elo_relative']==0
+
+@pytest.mark.parametrize('inverted',[False,True])
+def test_queen_odds_sanity_detects_inverted_labels(monkeypatch,inverted):
+    import chess_mind.transformer_eval as ev
+    def fake(model,board):
+        white_up=bool(board.pieces(chess.QUEEN,chess.WHITE))
+        if inverted and board.turn==chess.BLACK:white_up=not white_up
+        return [],None,torch.tensor([.9,.05,.05] if white_up else [.05,.05,.9])
+    monkeypatch.setattr(ev,'predict',fake)
+    assert ev.queen_odds_sanity(None)['passed'] is (not inverted)

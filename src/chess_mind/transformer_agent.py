@@ -25,7 +25,7 @@ class TransformerPolicy:
         This is not calibrated centipawns.
         """
         device=next(self.model.parameters()).device
-        sq,meta=encode_state(board,history_available=bool(board.move_stack),clocks_known=True)
+        sq,meta=encode_state(board)
         x=self.model.encode(torch.tensor([sq],device=device),torch.tensor([meta],dtype=torch.float32,device=device))
         w=self.model.value(x[:,0]).softmax(-1)[0]
         return int(round(10000*float(w[0]-w[2])))

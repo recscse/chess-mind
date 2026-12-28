@@ -128,7 +128,7 @@ def collate(rows):
     for row in rows:
         b = chess.Board(row["fen"])
         moves, a = legal_actions(b)
-        s, g = encode_state(b, history_available=False, clocks_known=True)
+        s, g = encode_state(b)
         squares.append(s); meta.append(g); actions.append(a)
         scores.append([row["moves"][m.uci()] for m in moves])
     n = max(map(len, actions))

@@ -35,7 +35,7 @@ def value_white(model, boards, device="cpu", batch_size=64):
     result=[]
     for i in range(0,len(boards),batch_size):
         group=boards[i:i+batch_size]
-        encoded=[encode_state(b,history_available=bool(b.move_stack),clocks_known=True) for b in group]
+        encoded=[encode_state(b) for b in group]
         sq=torch.tensor([x[0] for x in encoded],device=device)
         md=torch.tensor([x[1] for x in encoded],dtype=torch.float32,device=device)
         # Value head is independent of action features.

@@ -66,7 +66,7 @@ def model_scorer(model,device="cpu"):
     @torch.inference_mode()
     def score(board,move):
         moves,actions=legal_actions(board)
-        sq,meta=encode_state(board,history_available=bool(board.move_stack),clocks_known=True)
+        sq,meta=encode_state(board)
         x=torch.tensor([sq],device=device)
         md=torch.tensor([meta],dtype=torch.float32,device=device)
         a=torch.tensor([actions],device=device)

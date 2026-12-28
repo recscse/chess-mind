@@ -62,6 +62,8 @@ The current CNN is a small two-convolution scalar value prototype, not the full 
 
 ## Optional PyTorch Transformer V1 (experimental)
 
+> **Label correction (2026-12-28):** `transformer_data` previously read Lichess scores as side-to-move relative. They are White-relative, so black-to-move WDL targets, and best-move targets with several PVs, were inverted. The TM-001 checkpoint `121506af...` and every TM-002 to TM-009 result derived from it are invalid until TM-001 is retrained. Check `queen_odds_sanity.passed` in the evaluation report before using a checkpoint.
+
 The optional policy/WDL Transformer is separate from the existing NumPy controls. It uses 64 square tokens plus one global metadata token, Pre-LN attention blocks, candidate-conditioned legal move scoring (including all underpromotions), and a White-relative WDL head. Illegal candidates are masked to negative infinity before softmax. Missing clock/history information from evaluation-only FENs is explicitly marked unavailable; full repetition history is not encoded.
 
 Install and run CPU tests:

@@ -40,3 +40,19 @@ def test_transformer_search_mode_is_explicit(checkpoint):
     result=agent.choose(b,depth=1)
     assert result.move in b.legal_moves and isinstance(result.score,int)
     assert result.nodes>0 and len(result.wdl)==3
+
+def test_play_inputs_match_training_inputs(tmp_path,monkeypatch):
+    """Lichess rows have no clocks or history, so play must not claim to know them."""
+    import chess_mind.transformer_future as future
+    from chess_mind.transformer_agent import TransformerPolicy
+    from chess_mind.transformer_model import ChessTransformer,Config,save_checkpoint
+    from chess_mind.transformer_train import collate
+    model=ChessTransformer(Config(16,2,1,32,0));path=tmp_path/'t.pt'
+    save_checkpoint(path,model,{'dataset_sha256':'test-only','metrics':{}})
+    b=chess.Board()
+    for u in 'e2e4 e7e5 g1f3 b8c6'.split():b.push_uci(u)
+    expected=collate([{'fen':b.fen(),'policy':['f1b5'],'wdl':[1.,0.,0.]}])[1][0]
+    seen=[];original=ChessTransformer.encode
+    monkeypatch.setattr(ChessTransformer,'encode',lambda self,sq,md:(seen.append(md.clone()),original(self,sq,md))[1])
+    agent=TransformerPolicy(path);agent.choose(b);agent.evaluate_cp(b);future.value_white(agent.model,[b])
+    assert len(seen)==3 and all(torch.equal(m[0],expected) for m in seen)

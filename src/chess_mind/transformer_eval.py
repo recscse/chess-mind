@@ -28,6 +28,20 @@ def evaluate_positions(model,rows,prior=None):
             'wdl_cross_entropy':wdl_loss/n,'prior_cross_entropy':sum(sum(-p*math.log(max(q,1e-12)) for p,q in zip(y,prior)) for y in targets)/n,
             'brier':brier/n,'ece_10':ece}
 
+def queen_odds_sanity(model):
+    """Label-independent sign check: the side a queen up must be favoured.
+
+    Held-out metrics share the training label pipeline, so they cannot detect an
+    inverted score convention. These positions can.
+    """
+    results={}
+    for favoured in chess.COLORS:
+        for turn in chess.COLORS:
+            b=chess.Board();b.remove_piece_at(chess.D8 if favoured==chess.WHITE else chess.D1);b.turn=turn
+            w=predict(model,b)[2];edge=float(w[0]-w[2])*(1 if favoured==chess.WHITE else -1)
+            results[f'{chess.COLOR_NAMES[favoured]}_queen_up_{chess.COLOR_NAMES[turn]}_to_move']=edge
+    return {'favoured_side_edge':results,'passed':all(v>0 for v in results.values())}
+
 def stockfish_acpl(model,rows,binary,nodes):
     """Teacher-relative ACPL, fixed node cap per analysis, not match strength."""
     if nodes<1:raise ValueError('nodes must be positive')
@@ -50,7 +64,7 @@ def main():
     if not rows['train']:raise ValueError('empty training split')
     prior=[sum(r['wdl'][i] for r in rows['train'])/len(rows['train']) for i in range(3)]
     model,meta=load_checkpoint(a.checkpoint)
-    result=evaluate_positions(model,rows['test'],prior);result['checkpoint_metadata']=meta
+    result=evaluate_positions(model,rows['test'],prior);result['checkpoint_metadata']=meta;result['queen_odds_sanity']=queen_odds_sanity(model)
     if a.stockfish:result['stockfish_acpl']=stockfish_acpl(model,rows['test'],a.stockfish,a.stockfish_nodes)
     Path(a.output).write_text(json.dumps(result,indent=2),encoding='utf-8');print(json.dumps(result,indent=2))
 

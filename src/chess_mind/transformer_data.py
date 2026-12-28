@@ -22,6 +22,8 @@ def encode_state(board,history_available=False,clocks_known=None):
     Global features: turn, WK/WQ/BK/BQ, EP presence/file, log clocks,
     clock-known flags and history availability. Full history is not encoded.
     """
+    # Lichess training FENs have no clocks or history, so inference must use the
+    # defaults too; other values reach input weights that were never trained.
     if clocks_known is None:clocks_known=history_available
     squares=[]
     for sq in chess.SQUARES:
@@ -76,7 +78,8 @@ def lichess_record(raw,source='lichess_eval'):
             uci=pv['line'].split()[0]
             if uci not in legal: raise ValueError('illegal teacher move: '+uci)
             s=chess.engine.Mate(pv['mate']) if 'mate' in pv else chess.engine.Cp(pv['cp'])
-            score=chess.engine.PovScore(s,board.turn)
+            # Lichess exports cp/mate from White's point of view, whoever is to move.
+            score=chess.engine.PovScore(s,chess.WHITE)
             candidate=(ev['depth'],score.white().score(mate_score=100000),score,ev.get('knodes'))
             if uci not in labels or candidate[0]>labels[uci][0]: labels[uci]=candidate
     if not labels: raise ValueError('no principal variations')
@@ -122,7 +125,7 @@ def prepare(source,output,limit=None):
             if limit and len(seen)>=limit: break
     finally:
         for f in files.values():f.close()
-    manifest={'schema':SCHEMA,'source':str(source),'normalized_sha256':digest.hexdigest(),
+    manifest={'schema':SCHEMA,'source_score_pov':'white','source':str(source),'normalized_sha256':digest.hexdigest(),
               'source_sha256':source_digest.hexdigest(),'counts':counts,'rejected':rejected,'deduplication':'canonical legal FEN',
               'wdl_model':'python-chess sf16.1, assumed ply 30; teacher estimate','grouping':'game_id if supplied else position hash'}
     (out/'manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')

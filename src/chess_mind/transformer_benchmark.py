@@ -58,7 +58,7 @@ def leaf_values(model, boards, device, batch_size):
     """Use same FEN-only metadata contract as ranking training/evaluation."""
     out = []
     for start in range(0, len(boards), batch_size):
-        encoded = [encode_state(b, history_available=False, clocks_known=True)
+        encoded = [encode_state(b)
                    for b in boards[start:start + batch_size]]
         sq = torch.tensor([x[0] for x in encoded], device=device)
         md = torch.tensor([x[1] for x in encoded], dtype=torch.float32, device=device)
@@ -139,7 +139,7 @@ def benchmark(labels_path, parent_path, q_path, output, cap=1000., temperature=.
               "parent_sha256": digest(parent_path), "q_sha256": digest(q_path),
               "labels_sha256": digest(labels_path), "cap_cp": cap, "temperature": temperature,
               "batch_size": batch_size, "seed": seed, "device": device, "torch": str(torch.__version__),
-              "metadata": "FEN clocks known; history unavailable for all models",
+              "metadata": "clocks and history unavailable for all models, matching TM-001 training",
               "timing_note": "soft_worst reuses cached leaf values but re-enumerates boards; not standalone inference latency",
               "metrics": summary, "positions_detail": details}
     atomic_json(output, result)

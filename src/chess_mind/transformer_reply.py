@@ -13,7 +13,7 @@ import torch.nn.functional as F
 
 from .transformer_action_v3 import atomic_json, atomic_save, digest
 from .transformer_action_v4 import stockfish_scores
-from .transformer_data import encode_state, legal_actions, position_hash
+from .transformer_data import encode_state, iter_jsonl, legal_actions, position_hash
 from .transformer_model import load_checkpoint
 
 
@@ -75,7 +75,7 @@ def tensors(rows, device):
         if position_hash(board) != row["position_hash"] or set(row["scores"]) != {m.uci() for m in board.legal_moves}:
             raise ValueError("invalid reply row")
         moves, a = legal_actions(board)
-        sq, md = encode_state(board, history_available=False, clocks_known=True)
+        sq, md = encode_state(board)
         squares.append(sq); metadata.append(md); actions.append(a)
         scores.append([row["scores"][m.uci()] for m in moves])
     n = max(map(len,actions))
@@ -137,7 +137,7 @@ def fit(train_path,val_path,parent_path,output,report,epochs=10,batch_size=32,lr
     torch.manual_seed(seed); rng=random.Random(seed)
     model,_=load_checkpoint(parent_path,device)
     for p in model.parameters(): p.requires_grad_(False)
-    head=copy.deepcopy(model.policy).to(device)
+    head=copy.deepcopy(model.policy).to(device).requires_grad_(True)
     opt=torch.optim.AdamW(head.parameters(),lr=lr)
     baseline=evaluate(model,model.policy,val,device,batch_size)
     best=baseline["mean_capped_regret_cp"]; history=[]
@@ -179,7 +179,12 @@ def main():
     for k in ("train-path","val-path","parent-path","output","report"): t.add_argument("--"+k,required=True,dest=k.replace("-","_"))
     t.add_argument("--epochs",type=int,default=10);t.add_argument("--batch-size",type=int,default=32);t.add_argument("--lr",type=float,default=3e-4);t.add_argument("--seed",type=int,default=42);t.add_argument("--device",default="cpu")
     a=vars(p.parse_args()); cmd=a.pop("cmd")
-    print(json.dumps((generate if cmd=="generate" else fit)(**a)[-1] if cmd=="train" else generate(**a),indent=2))
+    if cmd=="generate":
+        for k in ("train_roots","val_roots"): a[k]=list(iter_jsonl(a[k]))
+        result=generate(**a)
+    else:
+        result=fit(**a)[-1]
+    print(json.dumps(result,indent=2))
 
 
 if __name__=="__main__":main()

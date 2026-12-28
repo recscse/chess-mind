@@ -23,3 +23,22 @@ def test_illegal_teacher_move_is_rejected():
     raw={'fen':' '.join(b.fen().split()[:4]),'evals':[{'depth':10,'pvs':[{'cp':0,'line':'e2e5'}]}]}
     with pytest.raises(ValueError,match='illegal'):
         lichess_record(raw)
+
+QUEEN_UP={'white':'rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR','black':'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNB1KBNR'}
+
+@pytest.mark.parametrize('score',['cp','mate'])
+@pytest.mark.parametrize('favoured,sign,winner',[('white',1,0),('black',-1,2)])
+@pytest.mark.parametrize('turn,line',[('w','e2e4'),('b','e7e5')])
+def test_lichess_scores_are_white_relative(turn,line,favoured,sign,winner,score):
+    """The side a queen up is winning whoever is to move."""
+    value=sign*(900 if score=='cp' else 5)
+    raw={'fen':f'{QUEEN_UP[favoured]} {turn} KQkq -','evals':[{'depth':30,'pvs':[{score:value,'line':line}]}]}
+    wdl=lichess_record(raw)['wdl']
+    assert wdl[winner]==max(wdl) and wdl[winner]>.9
+
+@pytest.mark.parametrize('turn,good,bad,best',[('w','e2e4','a2a3',80),('b','e7e5','a7a6',-80)])
+def test_best_move_label_uses_side_to_move_preference(turn,good,bad,best):
+    raw={'fen':' '.join([chess.STARTING_BOARD_FEN,turn,'KQkq','-']),
+         'evals':[{'depth':30,'pvs':[{'cp':best,'line':good},{'cp':-best,'line':bad}]}]}
+    record=lichess_record(raw)
+    assert record['policy']==[good] and record['policy_soft'][good]>record['policy_soft'][bad]

@@ -2,6 +2,7 @@
 import argparse
 import json
 import statistics
+import math
 
 import chess
 
@@ -12,7 +13,7 @@ from .transformer_ranking import load_labels
 
 
 def compare(labels_path, parent_path, candidate_path, output, cap=1000., device="cpu"):
-    if cap <= 0:
+    if not math.isfinite(cap) or cap <= 0:
         raise ValueError("cap must be positive")
     labels = load_labels(labels_path)
     parent, pm = load_checkpoint(parent_path, device)
@@ -37,8 +38,7 @@ def compare(labels_path, parent_path, candidate_path, output, cap=1000., device=
             scores=[teacher[m.uci()] for m in ranked]
             result[name]={"move":ranked[0].uci(),"top1":int(scores[0]==best),
                           "top3":int(best in scores[:3]),"regret_cp":best-scores[0],
-                          "capped_regret_cp":min(cap,best)-min(cap,scores[0]),
-                          "regret_cap_symmetric":True}
+                          "capped_regret_cp":max(-cap,min(cap,best))-max(-cap,min(cap,scores[0]))}
         rows.append(result)
     summary={}
     for name in scorers:

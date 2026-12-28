@@ -64,7 +64,7 @@ jobs:
           python -m chess_mind.transformer_value_check labels --data data/tm001-full --engine "$STOCKFISH" --positions 300 --output artifacts/tm001-full/label-check.json
       - name: Train tiny Transformer for 10 epochs
         run: |
-          python -m chess_mind.transformer_train --data data/tm001-full --checkpoint artifacts/tm001-full/tm001.pt --report artifacts/tm001-full/training.json --preset tiny --epochs 10 --batch-size 128 --lr 0.0003 --seed 42 --device cpu
+          python -m chess_mind.transformer_train --data data/tm001-full --checkpoint artifacts/tm001-full/tm001.pt --report artifacts/tm001-full/training.json --preset tiny --epochs 10 --batch-size 128 --lr 0.0003 --seed 42 --device cpu --side-relative
       - name: Evaluate held-out policy and WDL
         run: python -m chess_mind.transformer_eval --data data/tm001-full --checkpoint artifacts/tm001-full/tm001.pt --output artifacts/tm001-full/evaluation.json
       - name: Compare WDL with piece counting on 1000 Stockfish-scored positions

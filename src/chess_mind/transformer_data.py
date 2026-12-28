@@ -22,6 +22,8 @@ def encode_state(board,history_available=False,clocks_known=None):
     Global features: turn, WK/WQ/BK/BQ, EP presence/file, log clocks,
     clock-known flags and history availability. Full history is not encoded.
     """
+    # canonical_fen keeps the en passant square only when a capture is legal.
+    ep=board.ep_square if board.has_legal_en_passant() else None
     # Lichess training FENs have no clocks or history, so inference must use the
     # defaults too; other values reach input weights that were never trained.
     if clocks_known is None:clocks_known=history_available
@@ -33,8 +35,8 @@ def encode_state(board,history_available=False,clocks_known=None):
           float(board.has_queenside_castling_rights(chess.WHITE)),
           float(board.has_kingside_castling_rights(chess.BLACK)),
           float(board.has_queenside_castling_rights(chess.BLACK)),
-          float(board.ep_square is not None),
-          0 if board.ep_square is None else (chess.square_file(board.ep_square)+1)/8,
+          float(ep is not None),
+          0 if ep is None else (chess.square_file(ep)+1)/8,
           math.log1p(board.halfmove_clock)/5 if clocks_known else 0,
           math.log1p(board.fullmove_number)/8 if clocks_known else 0,
           float(clocks_known),float(clocks_known),float(history_available)]

@@ -62,7 +62,7 @@ def leaf_values(model, boards, device, batch_size):
                    for b in boards[start:start + batch_size]]
         sq = torch.tensor([x[0] for x in encoded], device=device)
         md = torch.tensor([x[1] for x in encoded], dtype=torch.float32, device=device)
-        logits = model.value(model.encode(sq, md)[:, 0])
+        logits = model.wdl(model.encode(sq, md), md)
         p = logits.softmax(-1)
         out.extend((p[:, 0] - p[:, 2]).cpu().tolist())
     return out

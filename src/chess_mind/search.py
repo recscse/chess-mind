@@ -18,7 +18,15 @@ class Result:
 class SearchStopped(Exception):
     pass
 
-def search(board, depth, evaluator=None, should_stop=None):
+def rule_draw(board):
+    """Repeated position or fifty-move draw below the search root.
+
+    One earlier occurrence is enough: a side that can repeat once can usually
+    repeat again, so waiting for the third occurrence notices the draw too late.
+    """
+    return board.is_repetition(2) or board.is_fifty_moves()
+
+def search(board, depth, evaluator=None, should_stop=None, repetition_draws=False):
     if depth < 0:
         raise ValueError('depth must be nonnegative')
     b = board.copy(stack=True)
@@ -32,6 +40,8 @@ def search(board, depth, evaluator=None, should_stop=None):
         outcome = b.outcome(claim_draw=False)
         if outcome is not None:
             return (0 if outcome.winner is None else (MATE-ply if outcome.winner == chess.WHITE else -MATE+ply)), ()
+        if repetition_draws and ply and rule_draw(b):
+            return 0, ()
         if d == 0:
             return (evaluator(b) if evaluator is not None else sum(VALUES[p.piece_type] * (1 if p.color == chess.WHITE else -1) for p in b.piece_map().values())), ()
         white = b.turn == chess.WHITE

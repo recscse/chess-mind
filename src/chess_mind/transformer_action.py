@@ -17,7 +17,7 @@ class ActionTransformer(ChessTransformer):
         features=torch.cat((x[:,1:].gather(1,src),x[:,1:].gather(1,dst),
                             x[:,:1].expand(-1,actions.shape[1],-1),
                             self.promotion(actions[:,:,2])),dim=-1)
-        return self.action_wdl(features).masked_fill(~legal_mask[:,:,None],0.)
+        return self.white_wdl(self.action_wdl(features),metadata).masked_fill(~legal_mask[:,:,None],0.)
 
 def action_loss(model,batch,candidate_wdl,observed):
     sq,meta,actions,legal,_,_,_=batch

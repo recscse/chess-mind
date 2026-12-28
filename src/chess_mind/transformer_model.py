@@ -15,6 +15,7 @@ class Config:
     n_layers:int=4
     ffn_dim:int=256
     dropout:float=0.1
+    side_relative:bool=False
     @classmethod
     def preset(cls,name):
         return {'tiny':cls(),'small':cls(192,6,6,768),'base':cls(384,8,8,1536)}[name]
@@ -37,6 +38,8 @@ class Block(nn.Module):
 class ChessTransformer(nn.Module):
     """a1=0; candidate actions=(from,to,promotion ID).
     WDL order: White win, draw, White loss. Full repetition is not encoded.
+    side_relative shows the network every board from the mover's side, so both
+    colours share weights. Inputs, token order and WDL outputs stay absolute.
     """
     def __init__(self,config=Config()):
         super().__init__();self.config=config;d=config.d_model
@@ -47,12 +50,32 @@ class ChessTransformer(nn.Module):
         self.promotion=nn.Embedding(5,d//4);self.policy=nn.Sequential(nn.Linear(3*d+d//4,d),nn.GELU(),nn.Linear(d,1))
         self.value=nn.Sequential(nn.Linear(d,d),nn.GELU(),nn.Linear(d,3))
         self.register_buffer('ranks',torch.arange(64)//8,persistent=False);self.register_buffer('files',torch.arange(64)%8,persistent=False)
+        self.register_buffer('mirror',torch.arange(64)^56,persistent=False)
+    def to_mover(self,squares,metadata):
+        """Mirror ranks and swap colours for rows where Black is to move."""
+        black=metadata[:,:1]<.5
+        flipped=squares[:,self.mirror];flipped=torch.where(flipped==0,flipped,(flipped+5)%12+1)
+        meta=metadata[:,[0,3,4,1,2,5,6,7,8,9,10,11]].clone();meta[:,0]=1.
+        return torch.where(black,flipped,squares),torch.where(black,meta,metadata)
+    def white_wdl(self,logits,metadata):
+        """Convert WDL logits from the mover's side to White's when needed."""
+        if not self.config.side_relative:return logits
+        black=(metadata[:,0]<.5).view(-1,*[1]*(logits.ndim-1))
+        return torch.where(black,logits.flip(-1),logits)
+    def wdl(self,encoded,metadata):
+        return self.white_wdl(self.value(encoded[:,0]),metadata)
     def encode(self,squares,metadata):
         if squares.ndim!=2 or squares.shape[1]!=64 or metadata.shape!=(squares.shape[0],12):raise ValueError('expected [B,64] squares and [B,12] metadata')
+        black=metadata[:,0]<.5
+        if self.config.side_relative:squares,metadata=self.to_mover(squares,metadata)
         x=self.piece(squares)+self.rank(self.ranks)+self.file(self.files)
         x=torch.cat((self.cls.expand(x.shape[0],-1,-1)+self.meta(metadata).unsqueeze(1),x),dim=1)
         for block in self.blocks:x=block(x)
-        return self.norm(x)
+        x=self.norm(x)
+        if self.config.side_relative:
+            # Return tokens in absolute square order so action gathering is unchanged.
+            x=torch.cat((x[:,:1],torch.where(black[:,None,None],x[:,1:][:,self.mirror],x[:,1:])),dim=1)
+        return x
     def forward(self,squares,metadata,actions,legal_mask):
         if actions.ndim!=3 or actions.shape[-1]!=3 or legal_mask.shape!=actions.shape[:2] or legal_mask.dtype!=torch.bool:raise ValueError('invalid action mask')
         if not legal_mask.any(dim=1).all():raise ValueError('each row requires at least one legal action; handle terminal positions separately')
@@ -61,7 +84,7 @@ class ChessTransformer(nn.Module):
         hs=x[:,1:].gather(1,src);ht=x[:,1:].gather(1,dst);hg=x[:,:1].expand(-1,n,-1)
         logits=self.policy(torch.cat((hs,ht,hg,self.promotion(actions[:,:,2])),dim=-1)).squeeze(-1)
         logits=logits.masked_fill(~legal_mask,float('-inf'))
-        return logits,self.value(x[:,0])
+        return logits,self.wdl(x,metadata)
     def parameter_count(self):return sum(p.numel() for p in self.parameters())
 
 @torch.inference_mode()

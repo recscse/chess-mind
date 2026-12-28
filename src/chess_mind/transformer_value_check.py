@@ -79,8 +79,8 @@ def model_wdl(model, rows, batch_size=256):
     out = []
     for start in range(0, len(rows), batch_size):
         encoded = [encode_state(chess.Board(r["fen"])) for r in rows[start:start + batch_size]]
-        x = model.encode(torch.tensor([e[0] for e in encoded]), torch.tensor([e[1] for e in encoded], dtype=torch.float32))
-        out.append(model.value(x[:, 0]).softmax(-1))
+        md = torch.tensor([e[1] for e in encoded], dtype=torch.float32)
+        out.append(model.wdl(model.encode(torch.tensor([e[0] for e in encoded]), md), md).softmax(-1))
     return torch.cat(out)
 
 

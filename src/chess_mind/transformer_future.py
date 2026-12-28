@@ -2,7 +2,13 @@
 import math
 import chess
 import torch
+from .search import rule_draw
 from .transformer_data import encode_state, legal_actions
+
+
+def progress_scale(board):
+    """Shrink values as the fifty-move draw nears, favouring captures and pawn moves when ahead."""
+    return 1.-min(board.halfmove_clock,100)/200.
 
 
 def aggregate(values, mode="worst", temperature=0.25):
@@ -19,10 +25,10 @@ def aggregate(values, mode="worst", temperature=0.25):
 
 
 def terminal_value(board, root_color):
-    """Exact terminal result from the original player's perspective, else None."""
+    """Terminal or rule-draw result from the original player's perspective, else None."""
     outcome = board.outcome(claim_draw=False)
     if outcome is None:
-        return None
+        return 0. if rule_draw(board) else None
     if outcome.winner is None:
         return 0.
     return 1. if outcome.winner == root_color else -1.
@@ -39,9 +45,9 @@ def value_white(model, boards, device="cpu", batch_size=64):
         sq=torch.tensor([x[0] for x in encoded],device=device)
         md=torch.tensor([x[1] for x in encoded],dtype=torch.float32,device=device)
         # Value head is independent of action features.
-        logits=model.value(model.encode(sq,md)[:,0])
+        logits=model.wdl(model.encode(sq,md),md)
         p=logits.softmax(-1)
-        result.extend((p[:,0]-p[:,2]).cpu().tolist())
+        result.extend(v*progress_scale(b) for v,b in zip((p[:,0]-p[:,2]).cpu().tolist(),group))
     return result
 
 
@@ -52,7 +58,7 @@ def score_moves(board, evaluator, mode="worst", temperature=0.25):
     and returns White-relative values. Input board is never mutated.
     """
     root=board.turn
-    if terminal_value(board,root) is not None:
+    if board.is_game_over(claim_draw=False):
         raise ValueError("terminal root")
     candidates=[]
     leaves=[]

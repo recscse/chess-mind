@@ -52,7 +52,7 @@ def test_play_inputs_match_training_inputs(tmp_path,monkeypatch):
     b=chess.Board()
     for u in 'e2e4 e7e5 g1f3 b8c6'.split():b.push_uci(u)
     expected=collate([{'fen':b.fen(),'policy':['f1b5'],'wdl':[1.,0.,0.]}])[1][0]
-    seen=[];original=ChessTransformer.encode
-    monkeypatch.setattr(ChessTransformer,'encode',lambda self,sq,md:(seen.append(md.clone()),original(self,sq,md))[1])
+    seen=[];original=ChessTransformer.encode_steps
+    monkeypatch.setattr(ChessTransformer,'encode_steps',lambda self,sq,md,loops=None:(seen.append(md.clone()),original(self,sq,md,loops))[1])
     agent=TransformerPolicy(path);agent.choose(b);agent.evaluate_cp(b);future.value_white(agent.model,[b])
     assert len(seen)==3 and all(torch.equal(m[0],expected) for m in seen)

@@ -1,0 +1,80 @@
+name: TM-006 action Q pilot
+on:
+  workflow_dispatch:
+    inputs:
+      epochs:
+        description: Training epochs
+        default: '10'
+      seed:
+        description: Random seed
+        default: '42'
+jobs:
+  action-q:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
+    env:
+      OMP_NUM_THREADS: 2
+      MKL_NUM_THREADS: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install and test
+        run: |
+          set -euo pipefail
+          python -m pip install -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          python -m pytest tests/test_transformer_action_q.py tests/test_transformer_ranking.py -q
+      - name: Download verified parent and independent labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/parent artifacts/q artifacts/labels
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51895653367/artifacts" --jq '.artifacts[] | select(.name == "tm001-full-51895653367" and .expired == false) | .id')
+          test -n "$id"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > artifacts/parent/archive.zip
+          unzip -p artifacts/parent/archive.zip tm001.pt > artifacts/parent/tm001.pt
+          echo '121506afecb10b208cf06de87152130b17e33a2ba20cb448e824b1166f19808b  artifacts/parent/tm001.pt' | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18026135817/zip" > artifacts/labels/archive.zip
+          for split in train validation test; do unzip -p artifacts/labels/archive.zip "$split.jsonl" > "artifacts/labels/$split.jsonl"; done
+          python - <<'PY'
+          from chess_mind.transformer_ranking import load_labels
+          sets={s:{r['position_hash'] for r in load_labels('artifacts/labels/'+s+'.jsonl')} for s in ('train','validation','test')}
+          assert not (sets['train']&sets['validation'] or sets['train']&sets['test'] or sets['validation']&sets['test'])
+          PY
+      - name: Train action Q
+        env:
+          EPOCHS: ${{ inputs.epochs || '10' }}
+          SEED: ${{ inputs.seed || '42' }}
+        run: |
+          set -euo pipefail
+          python -m chess_mind.transformer_action_q --train-path artifacts/labels/train.jsonl --val-path artifacts/labels/validation.jsonl --initial artifacts/parent/tm001.pt --best-path artifacts/q/best.pt --report artifacts/q/train-report.json --epochs "$EPOCHS" --seed "$SEED" --device cpu
+      - name: Paired independent evaluation
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from chess_mind.transformer_ranking import load_labels,metrics
+          from chess_mind.transformer_model import load_checkpoint
+          from chess_mind.transformer_action_q import load_q,metrics as qm
+          from chess_mind.transformer_action_v3 import digest
+          rows=load_labels('artifacts/labels/test.jsonl')
+          parent,_=load_checkpoint('artifacts/parent/tm001.pt')
+          candidate,obj=load_q('artifacts/q/best.pt')
+          assert obj['signature']['parent_sha256']==digest('artifacts/parent/tm001.pt')
+          assert not ({r['position_hash'] for r in rows}&{r['position_hash'] for s in ('train','validation') for r in load_labels('artifacts/labels/'+s+'.jsonl')})
+          result={'scope':'independent all-legal fixed-node teacher estimates, not playing strength','parent':metrics(parent,rows),'candidate':qm(candidate,rows),'parent_sha256':digest('artifacts/parent/tm001.pt'),'candidate_sha256':digest('artifacts/q/best.pt'),'test_labels_sha256':digest('artifacts/labels/test.jsonl'),'selected_epoch':obj['epoch']}
+          Path('artifacts/q/comparison.json').write_text(json.dumps(result,indent=2)+'\n')
+          print(json.dumps(result,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tm006-action-q-${{ github.run_id }}
+          path: artifacts/q/
+          if-no-files-found: warn

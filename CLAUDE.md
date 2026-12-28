@@ -6,6 +6,8 @@ Extend this repository; do not rebuild it. Explain results to the owner in plain
 
 A small Transformer that learns from limited training, imagines its own moves and the opponent's replies, and picks moves that lead toward winning, from any position and with either colour.
 
+**The network must do the chess thinking.** The owner does not want hand-written evaluation (such as piece counting) or an outside engine choosing moves. Use those only for training labels, for checking, and as controls to beat. Run the UI in `raw` mode (network only) unless the owner asks for another mode, and always say which mode is running.
+
 Research question: do learned representations of candidate moves, opponent replies and future consequences beat (a) the direct Transformer policy and (b) classical search, in decision quality or compute? Do not assume yes.
 
 ## Verified state (2026-12-28)
@@ -51,7 +53,7 @@ Actual presets: tiny 64 wide, 4 layers, 224,852 parameters; small 192, 6, 2,872,
 
 ## Next steps
 
-1. Make the value head understand material, then beat the piece-count control.
+1. TM-011 (`docs/tm011.md`): make the network itself play better, then beat the piece-count control.
 2. Only then rerun TM-002 to TM-009 on the new parent.
 3. Start TM-010 only if a TM-009 reply head beats its parent. Otherwise record the negative result.
 
@@ -59,8 +61,8 @@ Actual presets: tiny 64 wide, 4 layers, 224,852 parameters; small 192, 6, 2,872,
 
 ```
 python -m pytest -q
-python -m chess_mind.web --checkpoint MODEL.pt --transformer-mode hybrid    # http://127.0.0.1:8765
-python -m chess_mind.transformer_arena --checkpoint MODEL.pt --openings OPENINGS.txt --output out.json --transformer-depth 2 --transformer-mode hybrid
+python -m chess_mind.web --checkpoint MODEL.pt --transformer-mode raw    # http://127.0.0.1:8765
+python -m chess_mind.transformer_arena --checkpoint MODEL.pt --openings OPENINGS.txt --output out.json --transformer-depth 2
 ```
 
 `OPENINGS.txt` has one FEN per line; `tm001-full.yml` generates one. Set `PYTHONPATH=src` if the package is not installed. Use the pinned python-chess version.

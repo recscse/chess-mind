@@ -1,0 +1,186 @@
+name: TM-011 look-ahead positions and more data
+on:
+  push:
+    paths:
+      - .github/workflows/tm011-leaves.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies and Stockfish
+        run: |
+          python -m pip install -q -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq stockfish
+          echo "STOCKFISH=$(command -v stockfish || echo /usr/games/stockfish)" >> "$GITHUB_ENV"
+      - name: Stream official evaluation and puzzle sources
+        run: |
+          mkdir -p data artifacts/data
+          python - <<'PY'
+          import csv,hashlib,io,json,urllib.request,zstandard
+          sources=[
+            ('https://database.lichess.org/lichess_db_eval.jsonl.zst','data/evals.jsonl',450000,'jsonl'),
+            ('https://database.lichess.org/lichess_db_puzzle.csv.zst','data/puzzles.csv',1000,'csv')]
+          manifest={}
+          for url,path,limit,kind in sources:
+            h=hashlib.sha256();count=0
+            with urllib.request.urlopen(url,timeout=120) as response:
+              meta={'url':url,'etag':response.headers.get('ETag'),'last_modified':response.headers.get('Last-Modified'),'selection':'first records in official stream'}
+              with zstandard.ZstdDecompressor().stream_reader(response) as stream, io.TextIOWrapper(stream,encoding='utf-8',newline='') as src, open(path,'w',encoding='utf-8',newline='') as dst:
+                if kind=='jsonl':
+                  for line in src:
+                    if count>=limit:break
+                    json.loads(line);dst.write(line);h.update(line.encode());count+=1
+                else:
+                  reader=csv.DictReader(src);writer=csv.DictWriter(dst,fieldnames=reader.fieldnames);writer.writeheader()
+                  for row in reader:
+                    if count>=limit:break
+                    writer.writerow(row);count+=1
+            if count!=limit:raise RuntimeError(f'insufficient source records: {count}/{limit}')
+            meta.update(records=count,subset_sha256=h.hexdigest());manifest[kind]=meta
+          open('artifacts/data/sources.json','w').write(json.dumps(manifest,indent=2))
+          PY
+      - name: Prepare the base set and a larger set from the same stream
+        run: |
+          python -m chess_mind.transformer_data --source data/evals.jsonl --output data/base --limit 100000
+          python -m chess_mind.transformer_data --source data/evals.jsonl --output data/large --limit 400000
+          rm data/evals.jsonl
+          python -m chess_mind.tm001_audit --data data/base --output artifacts/data/audit.json
+          python -m chess_mind.transformer_value_check labels --data data/base --engine "$STOCKFISH" --positions 300 --output artifacts/data/label-check.json
+      - name: Label look-ahead positions and test roots
+        run: |
+          python -m chess_mind.transformer_leaves generate --data data/base --output data/leaves.jsonl --engine "$STOCKFISH" --count 60000 | tee artifacts/data/leaves.json
+          python -m chess_mind.transformer_leaves roots --data data/base --output artifacts/data/roots.jsonl --engine "$STOCKFISH" --count 400 | tee artifacts/data/roots.json
+      - name: Build the three training sets
+        run: |
+          python -m chess_mind.transformer_leaves combine --data data/base --extra data/large/train.jsonl --output sets/control --count 60000
+          python -m chess_mind.transformer_leaves combine --data data/base --extra data/leaves.jsonl --output sets/leaves --count 60000
+          python -m chess_mind.transformer_leaves combine --data data/base --extra data/large/train.jsonl --output sets/more --keep-policy
+          mkdir -p sets/shared && cp data/puzzles.csv sets/shared/
+          for arm in control leaves more; do cp sets/$arm/manifest.json artifacts/data/manifest-$arm.json; done
+          tar --zstd -cf sets.tar.zst sets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tm011-sets
+          path: sets.tar.zst
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tm011-data
+          path: artifacts/data/
+          retention-days: 90
+  train:
+    needs: data
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [control, leaves, more]
+    env:
+      OMP_NUM_THREADS: 4
+      MKL_NUM_THREADS: 4
+      ARM: ${{ matrix.arm }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies and Stockfish
+        run: |
+          python -m pip install -q -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq stockfish
+          echo "STOCKFISH=$(command -v stockfish || echo /usr/games/stockfish)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: tm011-sets
+      - name: Train
+        run: |
+          tar --zstd -xf sets.tar.zst && mkdir -p out data
+          python -m chess_mind.transformer_train --data sets/$ARM --checkpoint out/$ARM.pt --report out/training.json --preset tiny --epochs 10 --batch-size 128 --lr 0.0003 --seed 42 --device cpu --side-relative
+      - name: Save the checkpoint before evaluation
+        uses: actions/upload-artifact@v4
+        with:
+          name: tm011-model-${{ matrix.arm }}
+          path: out/
+          retention-days: 90
+      - name: Evaluate moves, outcomes and puzzles
+        run: |
+          python -m chess_mind.transformer_eval --data sets/$ARM --checkpoint out/$ARM.pt --output out/evaluation.json
+          python -m chess_mind.transformer_value_check model --data sets/control --engine "$STOCKFISH" --checkpoint out/$ARM.pt --output out/value-check.json
+          python -m chess_mind.transformer_puzzles --checkpoint out/$ARM.pt --csv sets/shared/puzzles.csv --output out/puzzles.json
+      - name: Play network-only games
+        run: |
+          python - <<'PY'
+          import chess
+          lines=['e2e4 e7e5 g1f3 b8c6 f1b5','e2e4 c7c5 g1f3 d7d6 d2d4 c5d4','e2e4 e7e6 d2d4 d7d5','e2e4 c7c6 d2d4 d7d5','d2d4 d7d5 c2c4 e7e6','d2d4 g8f6 c2c4 g7g6','c2c4 e7e5 b1c3 g8f6','g1f3 d7d5 c2c4']
+          with open('data/arena-openings.txt','w') as f:
+            for line in lines:
+              b=chess.Board()
+              for u in line.split():b.push_uci(u)
+              f.write(b.fen()+'\n')
+          PY
+          python -m chess_mind.transformer_arena --checkpoint out/$ARM.pt --openings data/arena-openings.txt --output out/arena-policy-material.json --material-depth 1 --max-plies 160 --seed 42
+          python -m chess_mind.transformer_arena --checkpoint out/$ARM.pt --openings data/arena-openings.txt --output out/arena-search-material.json --material-depth 1 --transformer-depth 2 --max-plies 160 --seed 42
+          python -m chess_mind.transformer_arena --checkpoint out/$ARM.pt --openings data/arena-openings.txt --output out/arena-policy-stockfish.json --stockfish "$STOCKFISH" --stockfish-nodes 1000 --max-plies 160 --seed 42
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tm011-results-${{ matrix.arm }}
+          path: out/
+          retention-days: 90
+  compare:
+    needs: train
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies and Stockfish
+        run: |
+          python -m pip install -q -e '.[test,transformer]' --extra-index-url https://download.pytorch.org/whl/cpu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq stockfish
+          echo "STOCKFISH=$(command -v stockfish || echo /usr/games/stockfish)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tm011-model-*
+          path: models
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: tm011-data
+          path: evidence
+      - name: Download the parent checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: tm001-full-52330523706
+          run-id: 52330523706
+          github-token: ${{ github.token }}
+          path: parent
+      - name: Compare on identical test roots
+        run: |
+          python -m chess_mind.transformer_leaves compare --roots evidence/roots.jsonl --checkpoints parent=parent/tm001.pt control=models/control.pt leaves=models/leaves.pt more=models/more.pt --references parent control --output comparison.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tm011-comparison
+          path: comparison.json
+          retention-days: 90

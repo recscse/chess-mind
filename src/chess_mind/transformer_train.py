@@ -10,6 +10,8 @@ from torch.utils.data import DataLoader
 from .transformer_data import encode_state,legal_actions,iter_jsonl,validate_splits
 from .transformer_model import ChessTransformer,Config,save_checkpoint
 
+IGNORE=-100  # policy target of value-only rows
+
 def load_rows(root):
     root=Path(root);rows={s:list(iter_jsonl(root/(s+'.jsonl'))) for s in ('train','validation','test')}
     validate_splits(rows)
@@ -20,9 +22,12 @@ def collate(rows):
     squares=[];metadata=[];actions=[];targets=[];wdl=[];soft=[]
     for r in rows:
         b=chess.Board(r['fen']);moves,a=legal_actions(b);lookup={m.uci():i for i,m in enumerate(moves)}
-        if len(r['policy'])!=1 or r['policy'][0] not in lookup:raise ValueError('expected one legal best-move label')
+        value_only=r.get('value_only',False)
+        if not value_only and (len(r['policy'])!=1 or r['policy'][0] not in lookup):raise ValueError('expected one legal best-move label')
         s,g=encode_state(b,r.get('history_available',False),r.get('clocks_known',r.get('history_available',False)));squares.append(s);metadata.append(g);actions.append(a)
-        targets.append(lookup[r['policy'][0]]);wdl.append(r['wdl'])
+        wdl.append(r['wdl'])
+        if value_only:targets.append(IGNORE);soft.append([0.]*len(moves));continue
+        targets.append(lookup[r['policy'][0]])
         distribution=r.get('policy_soft',{r['policy'][0]:1.})
         if any(m not in lookup for m in distribution) or abs(sum(distribution.values())-1)>1e-5:raise ValueError('invalid soft policy')
         soft.append([distribution.get(m.uci(),0.) for m in moves])
@@ -35,7 +40,7 @@ def collate(rows):
 
 def losses(model,batch,policy_weight=1.,value_weight=1.,soft_policy_weight=0.):
     sq,meta,a,mask,t,w,q=batch;logits,v=model(sq,meta,a,mask)
-    lp=F.cross_entropy(logits,t);lv=-(w*F.log_softmax(v,-1)).sum(-1).mean()
+    lp=F.cross_entropy(logits,t,ignore_index=IGNORE,reduction='sum')/(t!=IGNORE).sum().clamp_min(1);lv=-(w*F.log_softmax(v,-1)).sum(-1).mean()
     logp=F.log_softmax(logits,-1).masked_fill(~mask,0.)
     soft=-(q*logp).sum(-1).mean()
     return policy_weight*lp+value_weight*lv+soft_policy_weight*soft,lp,lv,logits,v
